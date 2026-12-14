@@ -14,9 +14,11 @@ export function CoverInput({ value, onChange, onFallbackChange, onPendingChange 
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [brokenPreview, setBrokenPreview] = useState(false);
   const request = useRef(0);
   useEffect(() => () => { request.current++; }, []);
   useEffect(() => { onPendingChange(busy || !!address.trim()); }, [busy, address, onPendingChange]);
+  useEffect(() => { setBrokenPreview(false); }, [value]);
 
   const prepare = async (source: Blob | string) => {
     const attempt = ++request.current;
@@ -63,10 +65,30 @@ export function CoverInput({ value, onChange, onFallbackChange, onPendingChange 
     {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
     {!!address.trim() && !busy && <p className="text-xs text-amber-600">Use a imagem da URL ou apague o endereço antes de salvar o livro.</p>}
     {value && <div className="flex items-center gap-3">
-      <img key={value} src={resolveCoverUrl(value)} alt="Prévia da capa" className="w-16 h-24 object-contain rounded" />
+      {brokenPreview ? (
+        <div
+          role="status"
+          className="w-16 h-24 shrink-0 rounded border border-stone-300 dark:border-stone-700 bg-stone-100 dark:bg-stone-800/80 flex items-center justify-center p-1.5 text-center text-[10px] leading-tight text-stone-500 dark:text-stone-400"
+        >
+          Prévia indisponível
+        </div>
+      ) : (
+        <img
+          key={value}
+          src={resolveCoverUrl(value)}
+          alt="Prévia da capa"
+          onError={() => setBrokenPreview(true)}
+          className="w-16 h-24 object-contain rounded"
+        />
+      )}
       <div className="space-y-2 text-xs">
+        {brokenPreview && (
+          <p role="alert" className="text-amber-600 dark:text-amber-400">
+            Não foi possível carregar a prévia desta URL. Cole outra URL acima ou remova a capa.
+          </p>
+        )}
         <p>{value.startsWith('data:') ? 'Imagem reduzida, incorporada ao livro e incluída no backup.' : /^https:\/\/lh3\.googleusercontent\.com\/d\//.test(value) ? 'Capa em alta resolução, guardada no seu Google Drive.' : /^\/?covers\//.test(value) ? 'Capa do catálogo, incluída no site.' : 'Capa antiga por link. Cole a URL acima para incorporar a imagem.'}</p>
-        <button type="button" disabled={busy} onClick={() => { onChange(''); onFallbackChange?.(undefined); setAddress(''); setError(''); }} className="text-rose-500 underline">Remover capa</button>
+        <button type="button" disabled={busy} onClick={() => { onChange(''); onFallbackChange?.(undefined); setAddress(''); setError(''); setBrokenPreview(false); }} className="text-rose-500 underline">Remover capa</button>
       </div>
     </div>}
   </div>;

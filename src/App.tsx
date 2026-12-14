@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Book, TabType, FichamentoData, MonthName } from './types';
 import { INITIAL_BOOKS } from './data/initialBooks';
 import { mergeBooksWithCanonical } from './data/canonicalBooks';
@@ -10,6 +10,7 @@ import { MasterTableView } from './components/MasterTableView';
 import { WrappedView } from './components/WrappedView';
 import { WishlistView } from './components/WishlistView';
 import { ReadingView } from './components/ReadingView';
+import { FichamentosView } from './components/FichamentosView';
 import { BookModal } from './components/BookModal';
 import { CoverHighlightModal } from './components/CoverHighlightModal';
 import { FichamentoModal } from './components/FichamentoModal';
@@ -20,6 +21,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { auth, logout, ALLOWED_EMAIL } from './lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { MONTHS_LIST } from './utils/helpers';
+import { hasFichamentoContent } from './utils/fichamento';
 import { currentYear, isRead, nextMonthPosition, planNewReading, renumberYears } from './utils/readingOrder';
 import {
   createUserBook,
@@ -30,8 +32,10 @@ import {
   saveFichamento,
   saveReading,
   subscribeUserBooks,
+  updateBookFields,
 } from './lib/firestoreBooks';
-import { exportToGoogleDrive } from './lib/driveSync';
+import { exportToGoogleDrive, getLastDriveBackupAt } from './lib/driveSync';
+import { hasActiveDriveToken } from './lib/driveToken';
 
 const LOCAL_STORAGE_CACHE_KEY = 'controle_leituras_cache_v5';
 // Set when the browser had no room for the fichamentos and the cache holds the books without them.
@@ -105,6 +109,8 @@ export default function App() {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'error'>('idle');
   const [saveMessage, setSaveMessage] = useState('');
   const [retryWrite, setRetryWrite] = useState<(() => void) | null>(null);
+  const [lastDriveBackupAt, setLastDriveBackupAt] = useState<string | null>(() => getLastDriveBackupAt());
+  const [driveAutoBackupNotice, setDriveAutoBackupNotice] = useState(false);
   const automaticBackupInProgress = useRef(false);
   // Identifies the latest write, so only its own "still saving" notice is shown.
   const writeToken = useRef(0);
@@ -182,7 +188,15 @@ export default function App() {
       if (automaticBackupInProgress.current) return;
       automaticBackupInProgress.current = true;
       void exportToGoogleDrive(books, false, true).then((result) => {
-        if (!result.success && !result.message.includes('aguardando autorização')) {
+        if (result.success) {
+          setLastDriveBackupAt(getLastDriveBackupAt());
+          setDriveAutoBackupNotice(false);
+        } else if (
+          result.message.includes('aguardando autorização') ||
+          result.message.includes('expirada')
+        ) {
+          setDriveAutoBackupNotice(true);
+        } else {
           console.warn('Backup automático do Drive não concluído:', result.message);
         }
       }).finally(() => {
@@ -205,7 +219,7 @@ export default function App() {
   const availableYears = useMemo(() => {
     const yearsSet = new Set<number>([CURRENT_YEAR]);
     books.forEach((b) => {
-      if (b.readingYear) yearsSet.add(b.readingYear);
+      if (isRead(b) && b.readingYear) yearsSet.add(b.readingYear);
     });
     return Array.from(yearsSet).sort((a, b) => b - a);
   }, [books, CURRENT_YEAR]);
@@ -239,8 +253,11 @@ export default function App() {
 
   // Read books only
   const readBooks = useMemo(() => {
-    return filteredBooks.filter((b) => !b.status || b.status === 'read');
+    return filteredBooks.filter(isRead);
   }, [filteredBooks]);
+
+  const readBooksAllCount = useMemo(() => books.filter(isRead).length, [books]);
+  const fichamentosCount = useMemo(() => books.filter(hasFichamentoContent).length, [books]);
 
   // Reading in-progress
   const readingBooks = useMemo(() => {
@@ -354,6 +371,8 @@ export default function App() {
       // A reading moved to another month or year (or a wish marked as read) goes to the end of that month.
       if (moved && isRead(updated)) {
         updated = { ...updated, monthId: nextMonthPosition(books, updated.readingYear, updated.month, updated.id) };
+      } else if (!isRead(updated)) {
+        updated = { ...updated, yearBookId: undefined };
       }
       return persistReading(updated, 'Edição do livro', [original.readingYear, updated.readingYear]);
     }
@@ -376,14 +395,19 @@ export default function App() {
     );
   };
 
-  const handleDeleteBook = (id: number) => {
-    const book = books.find((item) => item.id === id);
-    if (window.confirm(`Tem certeza que deseja excluir ${book ? `"${book.title}"` : `a leitura #${id}`}?`)) {
-      void persistDeleteBook(id);
-    }
-  };
+  const booksRef = useRef(books);
+  booksRef.current = books;
+  const persistDeleteBookRef = useRef(persistDeleteBook);
+  persistDeleteBookRef.current = persistDeleteBook;
 
-  const openFichamento = (book: Book) => {
+  const handleDeleteBook = useCallback((id: number) => {
+    const book = booksRef.current.find((item) => item.id === id);
+    if (window.confirm(`Tem certeza que deseja excluir ${book ? `"${book.title}"` : `a leitura #${id}`}?`)) {
+      void persistDeleteBookRef.current(id);
+    }
+  }, []);
+
+  const openFichamento = useCallback((book: Book) => {
     // Offline with a cache that had no room for fichamentos, the editor would open empty.
     if (syncPhase !== 'ready' && cachedWithoutFichamentos.current) {
       setSaveState('error');
@@ -393,7 +417,7 @@ export default function App() {
     fichamentoBase.current = { bookId: book.id, fichamento: book.fichamento };
     setFichamentoNotice('');
     setSelectedFichamentoBook(book);
-  };
+  }, [syncPhase]);
 
   /** Saves a fichamento edited from `base`; a retry keeps the same base, whatever is open by then. */
   const publishFichamento = (
@@ -425,6 +449,40 @@ export default function App() {
     // The editor shows what was stored, which includes quotes kept from another device.
     return error ? { error } : { saved };
   };
+
+  // Standalone Fichamentos Handlers
+  const handleCreateStandaloneFichamento = async (
+    draft: Omit<Book, 'id' | 'monthId'>
+  ): Promise<{ error: string | null; book?: Book }> => {
+    const requestId = crypto.randomUUID();
+    const buildBook = (id: number): Book => ({
+      ...draft,
+      id,
+      monthId: 1,
+      status: 'fichamento',
+      yearBookId: undefined,
+    });
+    let createdBook: Book | undefined;
+    const error = await runWrite(
+      'Novo fichamento avulso',
+      () => createUserBook(currentUser!.uid, buildBook, requestId, []),
+      (created) => {
+        createdBook = created;
+        setBooks((prev) => [...prev.filter((item) => item.id !== created.id), created]);
+      }
+    );
+    return { error, book: createdBook };
+  };
+
+  const handleUpdateStandaloneBook = (book: Book): Promise<string | null> =>
+    persistReading(
+      { ...book, yearBookId: isRead(book) ? book.yearBookId : undefined },
+      'Edição de fichamento',
+      []
+    );
+
+  const handlePromoteToReading = (book: Book): Promise<string | null> =>
+    persistReading({ ...book, status: 'reading', yearBookId: undefined }, 'Mover para Lendo', []);
 
   // In-Progress Reading Handlers
   const handleAddReadingBook = (newBookData: Omit<Book, 'id' | 'monthId'>) =>
@@ -471,11 +529,11 @@ export default function App() {
     }, 'Novo item na lista de desejos');
   };
 
-  const handleMarkAsRead = (wishBook: Book) => {
+  const handleMarkAsRead = useCallback((wishBook: Book) => {
     // Read now: the form starts in the current month and year, not the day the wish was noted.
-    setEditingBook({ ...wishBook, status: 'read', readingYear: CURRENT_YEAR, month: MONTHS_LIST[new Date().getMonth()] });
+    setEditingBook({ ...wishBook, status: 'read', readingYear: currentYear(), month: MONTHS_LIST[new Date().getMonth()] });
     setIsModalOpen(true);
-  };
+  }, []);
 
   const handleRestoreBooks = async (importedBooks: Book[]): Promise<void> => {
     const restoredBooks = mergeBooksWithCanonical(importedBooks);
@@ -487,15 +545,44 @@ export default function App() {
     if (error) throw new Error(error);
   };
 
-  const handleOpenAddModal = () => {
-    setEditingBook(null);
-    setIsModalOpen(true);
+  const handlePatchBooks = async (
+    patches: Array<{ id: number; fields: Partial<Book> }>,
+    label: string
+  ): Promise<void> => {
+    if (patches.length === 0) return;
+    const byId = new Map(patches.map((patch) => [patch.id, patch.fields]));
+    const error = await runWrite(
+      label,
+      () => updateBookFields(currentUser!.uid, patches),
+      () =>
+        setBooks((prev) =>
+          prev.map((book) => {
+            const fields = byId.get(book.id);
+            return fields ? { ...book, ...fields } : book;
+          })
+        )
+    );
+    if (error) throw new Error(error);
   };
 
-  const handleOpenEditModal = (book: Book) => {
+  const handleBackupSuccess = useCallback(() => {
+    setLastDriveBackupAt(getLastDriveBackupAt());
+    setDriveAutoBackupNotice(false);
+  }, []);
+
+  const handleOpenAddModal = useCallback(() => {
+    setEditingBook(null);
+    setIsModalOpen(true);
+  }, []);
+
+  const handleOpenEditModal = useCallback((book: Book) => {
     setEditingBook(book);
     setIsModalOpen(true);
-  };
+  }, []);
+
+  const handleOpenCover = useCallback((book: Book) => {
+    setSelectedCoverBook(book);
+  }, []);
 
   // Auth Gate: Only allow matheusreiserm@gmail.com
   if (authLoading) {
@@ -513,6 +600,8 @@ export default function App() {
     return <LoginView currentUser={currentUser} />;
   }
 
+  const driveAuthActive = hasActiveDriveToken();
+
   return (
     <div className="min-h-screen bg-stone-100 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans selection:bg-amber-500 selection:text-on-accent">
       {/* Header */}
@@ -529,6 +618,8 @@ export default function App() {
         userEmail={currentUser.email}
         onLogout={logout}
         readingBooksCount={readingBooks.length}
+        fichamentosCount={fichamentosCount}
+        backupNeedsAttention={syncPhase === 'ready' && (driveAutoBackupNotice || !driveAuthActive)}
       />
 
       {(syncPhase === 'connecting' || syncPhase === 'offline' || syncPhase === 'migration-required' || saveState !== 'idle') && (
@@ -585,7 +676,7 @@ export default function App() {
             availableYears={availableYears}
             onEditBook={handleOpenEditModal}
             onDeleteBook={handleDeleteBook}
-            onOpenCover={(b) => setSelectedCoverBook(b)}
+            onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
           />
         )}
@@ -597,8 +688,21 @@ export default function App() {
             onEditReading={handleOpenEditModal}
             onDeleteReading={handleDeleteBook}
             onCompleteReading={handleCompleteReading}
-            onOpenCover={(b) => setSelectedCoverBook(b)}
+            onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
+          />
+        )}
+
+        {activeTab === 'fichamentos' && (
+          <FichamentosView
+            books={books}
+            onOpenFichamento={openFichamento}
+            onCreateStandaloneFichamento={handleCreateStandaloneFichamento}
+            onUpdateStandaloneBook={handleUpdateStandaloneBook}
+            onDeleteBook={handleDeleteBook}
+            onPromoteToReading={handlePromoteToReading}
+            onMarkAsRead={handleMarkAsRead}
+            onOpenCover={handleOpenCover}
           />
         )}
 
@@ -614,7 +718,7 @@ export default function App() {
             books={readBooks}
             onEditBook={handleOpenEditModal}
             onDeleteBook={handleDeleteBook}
-            onOpenCover={(b) => setSelectedCoverBook(b)}
+            onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
           />
         )}
@@ -625,7 +729,7 @@ export default function App() {
             onEditBook={handleOpenEditModal}
             onDeleteBook={handleDeleteBook}
             onAddBook={handleOpenAddModal}
-            onOpenCover={(b) => setSelectedCoverBook(b)}
+            onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
           />
         )}
@@ -640,7 +744,7 @@ export default function App() {
             onAddWish={handleAddWish}
             onMarkAsRead={handleMarkAsRead}
             onDeleteWish={handleDeleteBook}
-            onOpenCover={(b) => setSelectedCoverBook(b)}
+            onOpenCover={handleOpenCover}
           />
         )}
         </ErrorBoundary>
@@ -652,7 +756,8 @@ export default function App() {
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveBook}
         initialData={editingBook}
-        totalBooksCount={books.length}
+        totalBooksCount={readBooksAllCount}
+        allBooks={books}
       />
 
       {/* Cover Highlight Modal */}
@@ -682,6 +787,12 @@ export default function App() {
         onClose={() => setIsBackupModalOpen(false)}
         books={books}
         onRestoreBooks={handleRestoreBooks}
+        syncPhase={syncPhase}
+        lastBackupAt={lastDriveBackupAt}
+        driveAuthActive={driveAuthActive}
+        onFetchServerBooks={() => fetchUserBooks(currentUser.uid)}
+        onPatchBooks={handlePatchBooks}
+        onBackupSuccess={handleBackupSuccess}
       />
 
       <MigrationModal

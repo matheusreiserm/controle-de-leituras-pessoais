@@ -1,8 +1,24 @@
+import React, { useState, useMemo, useId } from 'react';
 import { CoverInput } from './CoverInput';
 import { CoverImage } from './CoverImage';
-import React, { useState } from 'react';
+import { Modal } from './Modal';
+import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
 import { Book, FormatType, LanguageType, MonthName } from '../types';
-import { MONTHS_LIST, getCountryContinent, getCoverGradient, getContinentColors, languageOptions } from '../utils/helpers';
+import {
+  MONTHS_LIST,
+  getCountryContinent,
+  canonicalCountry,
+  isKnownCountry,
+  getCoverGradient,
+  getContinentColors,
+  languageOptions,
+} from '../utils/helpers';
+import {
+  collectKnownAuthors,
+  filterAuthorSuggestions,
+  filterCountrySuggestions,
+  suggestClosestCountry,
+} from '../utils/autocomplete';
 import { StarRating } from './StarRating';
 import { CountryFlag } from './CountryFlag';
 import {
@@ -20,8 +36,6 @@ import {
   CheckCircle2,
   X,
   Sparkles,
-  Upload,
-  Link as LinkIcon,
 } from 'lucide-react';
 
 interface ReadingViewProps {
@@ -43,7 +57,8 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   onOpenCover,
   onOpenFichamento,
 }) => {
-  const readingBooks = books.filter((b) => b.status === 'reading');
+  const baseId = useId();
+  const readingBooks = useMemo(() => books.filter((b) => b.status === 'reading'), [books]);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [completingBook, setCompletingBook] = useState<Book | null>(null);
@@ -54,10 +69,11 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     return MONTHS_LIST[monthIdx] || 'Agosto';
   };
   const getCurrentYear = () => new Date().getFullYear();
+  const currentYear = getCurrentYear();
 
   const [completionRating, setCompletionRating] = useState<number>(5);
   const [completionMonth, setCompletionMonth] = useState<MonthName>(getCurrentMonthName());
-  const [completionYear, setCompletionYear] = useState<number>(getCurrentYear());
+  const [completionYear, setCompletionYear] = useState<number>(currentYear);
 
   // Add Reading Form state
   const [title, setTitle] = useState('');
@@ -65,6 +81,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const [pubYear, setPubYear] = useState<number>(0);
   const [pages, setPages] = useState<number>(0);
   const [nationality, setNationality] = useState('Brasil');
+  const [nationalityEdited, setNationalityEdited] = useState(false);
   const [format, setFormat] = useState<FormatType>('Físico');
   const [language, setLanguage] = useState<LanguageType>('Português');
   const [coverUrl, setCoverUrl] = useState('');
@@ -73,12 +90,56 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const knownAuthors = useMemo(() => collectKnownAuthors(books), [books]);
+
+  const authorLookup = useMemo(
+    () => new Map(knownAuthors.map((entry) => [entry.name, entry])),
+    [knownAuthors]
+  );
+
+  const authorOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      filterAuthorSuggestions(knownAuthors, author).map((entry) => ({
+        value: entry.name,
+        label: entry.name,
+        secondary: entry.primaryNationality,
+        badge: `${entry.bookCount} ${entry.bookCount === 1 ? 'obra' : 'obras'}`,
+      })),
+    [knownAuthors, author]
+  );
+
+  const extraCountries = useMemo(
+    () => books.map((b) => b.nationality).filter((c): c is string => Boolean(c && c.trim())),
+    [books]
+  );
+
+  const countryOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      filterCountrySuggestions(nationality, extraCountries).map((entry) => ({
+        value: entry.name,
+        label: entry.name,
+        secondary: entry.aliasMatched ? `Alias: ${entry.aliasMatched}` : undefined,
+        badge: entry.continent,
+        prefix: <CountryFlag country={entry.name} size="xs" />,
+      })),
+    [nationality, extraCountries]
+  );
+
+  const countryTypoSuggestion = useMemo(
+    () =>
+      nationality.trim() && !isKnownCountry(nationality)
+        ? suggestClosestCountry(nationality, extraCountries)
+        : null,
+    [nationality, extraCountries]
+  );
+
   const handleOpenAdd = () => {
     setTitle('');
     setAuthor('');
     setPubYear(0);
     setPages(0);
     setNationality('Brasil');
+    setNationalityEdited(false);
     setFormat('Físico');
     setLanguage('Português');
     setCoverUrl('');
@@ -88,34 +149,56 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     setIsAddModalOpen(true);
   };
 
+  const handleSelectAuthor = (option: AutocompleteOption) => {
+    setAuthor(option.value);
+    const primaryNat = authorLookup.get(option.value)?.primaryNationality ?? option.secondary;
+    if (primaryNat && !nationalityEdited) {
+      setNationality(canonicalCountry(primaryNat));
+    }
+  };
+
+  const handleNationalityBlur = () => {
+    if (nationality.trim()) {
+      setNationality(canonicalCountry(nationality));
+    }
+  };
+
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !author.trim() || saving || coverPending) return;
 
-    const continent = getCountryContinent(nationality);
-    setSaving(true); setSaveError('');
+    const canonical = canonicalCountry(nationality);
+    const continent = getCountryContinent(canonical);
+    setSaving(true);
+    setSaveError('');
     try {
-    const error = await onAddReading({
-      title: title.trim(),
-      author: author.trim(),
-      year: Number(pubYear) || 0,
-      pages: Number(pages) || 0,
-      nationality: nationality.trim(),
-      continent,
-      format,
-      language,
-      rating: 0,
-      readingYear: getCurrentYear(),
-      month: getCurrentMonthName(),
-      status: 'reading',
-      coverUrl: coverUrl.trim() || undefined,
-      coverFallback: coverUrl.trim() ? coverFallback : undefined,
-    });
+      const error = await onAddReading({
+        title: title.trim(),
+        author: author.trim(),
+        year: Number(pubYear) || 0,
+        pages: Number(pages) || 0,
+        nationality: canonical,
+        continent,
+        format,
+        language,
+        rating: 0,
+        readingYear: getCurrentYear(),
+        month: getCurrentMonthName(),
+        status: 'reading',
+        coverUrl: coverUrl.trim() || undefined,
+        coverFallback: coverUrl.trim() ? coverFallback : undefined,
+      });
 
-    if (error) { setSaveError(error); return; }
-    setIsAddModalOpen(false);
-    } catch (error) { setSaveError(error instanceof Error ? error.message : 'Falha ao salvar o livro.'); }
-    finally { setSaving(false); }
+      if (error) {
+        setSaveError(error);
+        return;
+      }
+      setIsAddModalOpen(false);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Falha ao salvar o livro.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleStartComplete = (book: Book) => {
@@ -147,6 +230,10 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     }
   };
 
+  const addHeadingId = `${baseId}-add-heading`;
+  const completeHeadingId = `${baseId}-complete-heading`;
+  const canonicalPreview = canonicalCountry(nationality);
+
   return (
     <div className="space-y-6 pb-12">
       {/* Discreet Header Toolbar */}
@@ -170,6 +257,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
         {/* Discreet '+' Button */}
         <button
+          type="button"
           onClick={handleOpenAdd}
           className="p-2.5 bg-stone-800 hover:bg-amber-500 hover:text-on-accent text-amber-400 border border-stone-700 hover:border-amber-400 rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-1.5 text-xs font-semibold group"
           title="Adicionar leitura em andamento"
@@ -190,6 +278,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             Clique no botão <strong>+</strong> no topo para adicionar o livro que você está lendo agora e começar a registrar seus fichamentos.
           </p>
           <button
+            type="button"
             onClick={handleOpenAdd}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-xs rounded-xl transition-all cursor-pointer shadow-sm mt-2"
           >
@@ -202,6 +291,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             const coverBg = getCoverGradient(book.id, book.title);
             const fichamentoCount =
               book.fichamento?.items?.filter((i) => i.text.trim() || i.page.trim()).length || 0;
+            const displayCountry = canonicalCountry(book.nationality);
 
             return (
               <div
@@ -235,7 +325,9 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                       alt={book.title}
                       className="block w-full h-auto"
                       fallback={
-                        <div className={`w-full h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}>
+                        <div
+                          className={`w-full h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
+                        >
                           <div className="text-[10px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
                             {book.title}
                           </div>
@@ -267,8 +359,8 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                     <div className="space-y-1.5 my-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-600 dark:text-stone-400">
                         <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 border border-stone-200/50 dark:border-stone-700/50">
-                          <CountryFlag country={book.nationality} size="xs" />
-                          <span className="font-medium">{book.nationality}</span>
+                          <CountryFlag country={displayCountry} size="xs" />
+                          <span className="font-medium">{displayCountry}</span>
                         </span>
 
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 border border-stone-200/50 dark:border-stone-700/50">
@@ -305,6 +397,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                   <div className="flex items-center gap-1.5">
                     {/* Fichamento button */}
                     <button
+                      type="button"
                       onClick={() => onOpenFichamento(book)}
                       className="p-1.5 rounded-lg text-stone-500 hover:text-amber-400 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer relative"
                       title="Fichamento de leitura (anotações e citações)"
@@ -319,6 +412,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
                     {/* Edit button */}
                     <button
+                      type="button"
                       onClick={() => onEditReading(book)}
                       className="p-1.5 rounded-lg text-stone-500 hover:text-amber-400 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer"
                       title="Editar informações"
@@ -328,6 +422,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
                     {/* Delete button */}
                     <button
+                      type="button"
                       onClick={() => onDeleteReading(book.id)}
                       className="p-1.5 rounded-lg text-stone-500 hover:text-rose-400 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer"
                       title="Excluir"
@@ -337,6 +432,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
                     {/* Discreet 'Concluir Leitura' Button */}
                     <button
+                      type="button"
                       onClick={() => handleStartComplete(book)}
                       className="ml-1 px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-on-accent border border-emerald-500/30 hover:border-emerald-400 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 shadow-xs"
                       title="Concluir leitura e enviar para o Diário Mensal"
@@ -353,149 +449,221 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
       )}
 
       {/* Add Reading Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-stone-900 border border-stone-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 bg-stone-950/80 border-b border-stone-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 bg-amber-500/20 text-amber-400 rounded-lg">
-                  <BookOpen size={18} />
-                </span>
-                <div>
-                  <h3 className="font-serif font-bold text-base text-amber-100">
-                    Adicionar Leitura em Andamento
-                  </h3>
-                  <p className="text-xs text-stone-400">
-                    Registre o livro para acompanhar o progresso e fichamento
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="p-1 text-stone-400 hover:text-stone-200 hover:bg-stone-800 rounded-lg transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        labelledBy={addHeadingId}
+        panelClassName="bg-stone-900 border border-stone-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] focus:outline-none"
+      >
+        <div className="px-6 py-4 bg-stone-950/80 border-b border-stone-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="p-1.5 bg-amber-500/20 text-amber-400 rounded-lg">
+              <BookOpen size={18} />
+            </span>
+            <div>
+              <h3 id={addHeadingId} className="font-serif font-bold text-base text-amber-100">
+                Adicionar Leitura em Andamento
+              </h3>
+              <p className="text-xs text-stone-400">
+                Registre o livro para acompanhar o progresso e fichamento
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(false)}
+            aria-label="Fechar"
+            className="p-1 text-stone-400 hover:text-stone-200 hover:bg-stone-800 rounded-lg transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleAddSubmit} className="p-6 space-y-4 overflow-y-auto">
+          <div className="space-y-1">
+            <label htmlFor={`${baseId}-title`} className="block text-xs font-semibold text-stone-300">
+              Título do Livro *
+            </label>
+            <input
+              id={`${baseId}-title`}
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ex: Dom Quixote"
+              className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label htmlFor={`${baseId}-author`} className="block text-xs font-semibold text-stone-300">
+                Autor *
+              </label>
+              <AutocompleteInput
+                id={`${baseId}-author`}
+                required
+                value={author}
+                onChange={setAuthor}
+                onSelectOption={handleSelectAuthor}
+                options={authorOptions}
+                placeholder="Ex: Miguel de Cervantes"
+                inputClassName="!bg-stone-950 !border-stone-800 !text-xs !text-stone-100 !placeholder-stone-600"
+              />
             </div>
 
-            <form onSubmit={handleAddSubmit} className="p-6 space-y-4 overflow-y-auto">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-stone-300">Título do Livro *</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ex: Dom Quixote"
-                  className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Autor *</label>
-                  <input
-                    type="text"
-                    required
-                    value={author}
-                    onChange={(e) => setAuthor(e.target.value)}
-                    placeholder="Ex: Miguel de Cervantes"
-                    className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Nacionalidade do Autor</label>
-                  <input
-                    type="text"
-                    value={nationality}
-                    onChange={(e) => setNationality(e.target.value)}
-                    placeholder="Ex: Espanha, Brasil, Rússia..."
-                    className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Ano Publicação</label>
-                  <input
-                    type="number"
-                    value={pubYear || ''}
-                    placeholder="Desconhecido"
-                    onChange={(e) => setPubYear(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Total Páginas</label>
-                  <input
-                    type="number"
-                    value={pages || ''}
-                    min={0}
-                    placeholder="Páginas"
-                    onChange={(e) => setPages(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Formato</label>
-                  <select
-                    value={format}
-                    onChange={(e) => setFormat(e.target.value as FormatType)}
-                    className="w-full px-2 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+            <div className="space-y-1">
+              <label htmlFor={`${baseId}-nationality`} className="block text-xs font-semibold text-stone-300">
+                Nacionalidade do Autor
+              </label>
+              <AutocompleteInput
+                id={`${baseId}-nationality`}
+                value={nationality}
+                onChange={(val) => {
+                  setNationality(val);
+                  setNationalityEdited(true);
+                }}
+                onSelectOption={(opt) => {
+                  setNationality(canonicalCountry(opt.value));
+                  setNationalityEdited(true);
+                }}
+                onBlur={handleNationalityBlur}
+                options={countryOptions}
+                placeholder="Ex: Espanha, Brasil, Rússia..."
+                leadingAdornment={<CountryFlag country={canonicalPreview} size="xs" />}
+                inputClassName="!bg-stone-950 !border-stone-800 !text-xs !text-stone-100 !placeholder-stone-600"
+              />
+              {nationality.trim() && !isKnownCountry(nationality) && countryTypoSuggestion && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setNationality(countryTypoSuggestion);
+                      setNationalityEdited(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
                   >
-                    <option value="Físico">Físico</option>
-                    <option value="Kindle">Kindle</option>
-                    <option value="PDF">PDF</option>
-                    <option value="Audible">Audible</option>
-                    <option value="Archive.org">Archive.org</option>
-                    <option value="Físico/Audible">Físico/Audible</option>
-                  </select>
+                    <CountryFlag country={countryTypoSuggestion} size="xs" />
+                    <span>
+                      Você quis dizer <strong>{countryTypoSuggestion}</strong>?
+                    </span>
+                  </button>
                 </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Idioma</label>
-                  <select
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value as LanguageType)}
-                    className="w-full px-2 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
-                  >
-                    {languageOptions(language).map((option) => <option key={option} value={option}>{option}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              <CoverInput value={coverUrl} onChange={setCoverUrl} onFallbackChange={setCoverFallback} onPendingChange={setCoverPending} />
-              {saveError && <p role="alert" className="text-xs text-rose-400">{saveError}</p>}
-
-              <div className="flex justify-end gap-2 pt-4 border-t border-stone-800">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 text-stone-400 hover:text-white text-xs font-semibold cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || coverPending}
-                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-on-accent text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
-                >
-                  Iniciar Leitura
-                </button>
-              </div>
-            </form>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <label htmlFor={`${baseId}-pub-year`} className="block text-xs font-semibold text-stone-300">
+                Ano Publicação
+              </label>
+              <input
+                id={`${baseId}-pub-year`}
+                type="number"
+                min={0}
+                max={currentYear + 1}
+                value={pubYear || ''}
+                placeholder="Desconhecido"
+                onChange={(e) => setPubYear(Number(e.target.value) || 0)}
+                className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor={`${baseId}-pages`} className="block text-xs font-semibold text-stone-300">
+                Total Páginas
+              </label>
+              <input
+                id={`${baseId}-pages`}
+                type="number"
+                value={pages || ''}
+                min={0}
+                placeholder="Páginas"
+                onChange={(e) => setPages(Number(e.target.value) || 0)}
+                className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor={`${baseId}-format`} className="block text-xs font-semibold text-stone-300">
+                Formato
+              </label>
+              <select
+                id={`${baseId}-format`}
+                value={format}
+                onChange={(e) => setFormat(e.target.value as FormatType)}
+                className="w-full px-2 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+              >
+                <option value="Físico">Físico</option>
+                <option value="Kindle">Kindle</option>
+                <option value="PDF">PDF</option>
+                <option value="Audible">Audible</option>
+                <option value="Archive.org">Archive.org</option>
+                <option value="Físico/Audible">Físico/Audible</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor={`${baseId}-language`} className="block text-xs font-semibold text-stone-300">
+                Idioma
+              </label>
+              <select
+                id={`${baseId}-language`}
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as LanguageType)}
+                className="w-full px-2 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+              >
+                {languageOptions(language).map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <CoverInput
+            value={coverUrl}
+            onChange={setCoverUrl}
+            onFallbackChange={setCoverFallback}
+            onPendingChange={setCoverPending}
+          />
+          {saveError && (
+            <p role="alert" className="text-xs text-rose-400">
+              {saveError}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-4 border-t border-stone-800">
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(false)}
+              className="px-4 py-2 text-stone-400 hover:text-white text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving || coverPending}
+              className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-on-accent text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
+            >
+              Iniciar Leitura
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Completion Modal with Star Rating */}
-      {completingBook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-stone-900 border border-stone-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col">
+      <Modal
+        isOpen={Boolean(completingBook)}
+        onClose={() => setCompletingBook(null)}
+        labelledBy={completeHeadingId}
+        panelClassName="bg-stone-900 border border-stone-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col focus:outline-none"
+      >
+        {completingBook && (
+          <>
             {/* Header */}
             <div className="p-5 border-b border-stone-800/80 bg-stone-950/70 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -503,7 +671,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                   <CheckCircle2 size={20} />
                 </span>
                 <div>
-                  <h3 className="font-serif font-bold text-base text-stone-100">
+                  <h3 id={completeHeadingId} className="font-serif font-bold text-base text-stone-100">
                     Concluir Leitura
                   </h3>
                   <p className="text-xs text-stone-400 truncate max-w-[260px]">
@@ -512,7 +680,9 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setCompletingBook(null)}
+                aria-label="Fechar"
                 className="p-1 text-stone-400 hover:text-stone-200 hover:bg-stone-800 rounded-lg transition-colors cursor-pointer"
               >
                 <X size={18} />
@@ -522,10 +692,17 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             {/* Form body */}
             <div className="p-6 space-y-5">
               {/* Star Rating selector */}
-              <div className="bg-stone-950/80 p-4 rounded-xl border border-stone-800/80 text-center space-y-2.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-amber-300">
+              <div
+                role="group"
+                aria-labelledby={`${baseId}-complete-rating-label`}
+                className="bg-stone-950/80 p-4 rounded-xl border border-stone-800/80 text-center space-y-2.5"
+              >
+                <span
+                  id={`${baseId}-complete-rating-label`}
+                  className="block text-xs font-bold uppercase tracking-wider text-amber-300"
+                >
                   Avaliação da Leitura
-                </label>
+                </span>
                 <div className="flex justify-center py-1">
                   <StarRating
                     rating={completionRating}
@@ -551,8 +728,14 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
               {/* Month and Year of conclusion */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Mês de Conclusão</label>
+                  <label
+                    htmlFor={`${baseId}-complete-month`}
+                    className="block text-xs font-semibold text-stone-300"
+                  >
+                    Mês de Conclusão
+                  </label>
                   <select
+                    id={`${baseId}-complete-month`}
                     value={completionMonth}
                     onChange={(e) => setCompletionMonth(e.target.value as MonthName)}
                     className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
@@ -566,9 +749,17 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-stone-300">Ano de Conclusão</label>
+                  <label
+                    htmlFor={`${baseId}-complete-year`}
+                    className="block text-xs font-semibold text-stone-300"
+                  >
+                    Ano de Conclusão
+                  </label>
                   <input
+                    id={`${baseId}-complete-year`}
                     type="number"
+                    min={0}
+                    max={currentYear + 1}
                     value={completionYear}
                     onChange={(e) => setCompletionYear(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-stone-100 focus:outline-none focus:border-amber-500"
@@ -602,9 +793,9 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                 <span>Concluir e Salvar no Diário</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 };

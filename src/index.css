@@ -178,3 +178,28 @@
 
 /* Estrelas (só elas usam fill-amber-400): dourado mel no claro, em vez do ocre dos textos. */
 [data-theme="light"] .fill-amber-400 { fill: oklch(82% 0.11 84); color: oklch(70% 0.11 76); }
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print defaults */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  * {
+    background: transparent !important;
+    color: inherit !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+}
+

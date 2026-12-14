@@ -1,5 +1,7 @@
+import React, { useState, useMemo, useId } from 'react';
 import { resolveCoverUrl } from '../utils/covers';
-import React, { useState } from 'react';
+import { collectKnownAuthors, filterAuthorSuggestions } from '../utils/autocomplete';
+import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
 import { Book } from '../types';
 import { Bookmark, Plus, CheckCircle2, Trash2, BookOpen } from 'lucide-react';
 
@@ -18,11 +20,25 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   onDeleteWish,
   onOpenCover,
 }) => {
-  const wishBooks = books.filter((b) => b.status === 'wishlist');
+  const formId = useId();
+  const wishBooks = useMemo(() => books.filter((b) => b.status === 'wishlist'), [books]);
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+
+  const knownAuthors = useMemo(() => collectKnownAuthors(books), [books]);
+
+  const authorOptions = useMemo<AutocompleteOption[]>(
+    () =>
+      filterAuthorSuggestions(knownAuthors, author).map((entry) => ({
+        value: entry.name,
+        label: entry.name,
+        secondary: entry.primaryNationality,
+        badge: `${entry.bookCount} ${entry.bookCount === 1 ? 'obra' : 'obras'}`,
+      })),
+    [knownAuthors, author]
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,6 +64,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={() => setShowAdd((prev) => !prev)}
           className="py-2 px-4 bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
         >
@@ -59,21 +76,34 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       {showAdd && (
         <form onSubmit={handleSubmit} className="bg-stone-900 border border-amber-500/30 p-4 rounded-2xl space-y-3 shadow-lg">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              placeholder="Título do livro *"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
-              className="bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-amber-500"
-            />
-            <input
-              type="text"
-              placeholder="Autor"
-              value={author}
-              onChange={(e) => setAuthor(e.target.value)}
-              className="bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-amber-500"
-            />
+            <div>
+              <label htmlFor={`${formId}-title`} className="sr-only">
+                Título do livro
+              </label>
+              <input
+                id={`${formId}-title`}
+                type="text"
+                placeholder="Título do livro *"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+                className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div>
+              <label htmlFor={`${formId}-author`} className="sr-only">
+                Autor
+              </label>
+              <AutocompleteInput
+                id={`${formId}-author`}
+                placeholder="Autor"
+                value={author}
+                onChange={setAuthor}
+                onSelectOption={(opt) => setAuthor(opt.value)}
+                options={authorOptions}
+                inputClassName="!bg-stone-950 !border-stone-800 !text-xs !text-white !placeholder-stone-500"
+              />
+            </div>
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <button
@@ -113,7 +143,8 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
               >
                 {b.coverUrl ? (
                   <img
-                    src={resolveCoverUrl(b.coverUrl)} key={b.coverUrl}
+                    src={resolveCoverUrl(b.coverUrl)}
+                    key={b.coverUrl}
                     alt={b.title}
                     className="w-10 h-auto max-h-16 object-contain rounded shrink-0 hover:scale-105 transition-transform"
                     referrerPolicy="no-referrer"
@@ -131,6 +162,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
 
               <div className="flex items-center gap-1 shrink-0">
                 <button
+                  type="button"
                   onClick={() => onMarkAsRead(b)}
                   className="p-2 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-on-accent text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-1"
                   title="Marcar como Lido"
@@ -139,6 +171,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
                   <span className="hidden sm:inline text-[11px]">Concluir</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => onDeleteWish(b.id)}
                   className="p-2 text-stone-500 hover:text-rose-400 rounded-xl transition-all cursor-pointer"
                   title="Remover"

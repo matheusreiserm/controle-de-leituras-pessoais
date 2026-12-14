@@ -1,10 +1,25 @@
-import React, { useState, useMemo } from 'react';
-import { Book, FormatType, MonthName, LanguageType } from '../types';
-import { MONTHS_LIST, languageOptions } from '../utils/helpers';
+import React, { useState, useMemo, useDeferredValue, useEffect, useId } from 'react';
+import { Book } from '../types';
+import { MONTHS_LIST, canonicalCountry, languageOptions, normalizeString } from '../utils/helpers';
 import { compareReadingOrder } from '../utils/readingOrder';
 import { StarRating } from './StarRating';
 import { CountryFlag } from './CountryFlag';
-import { Search, Filter, ArrowUpDown, Edit3, Trash2, Plus, Download, BookOpen, FileText, Image } from 'lucide-react';
+import {
+  Search,
+  Filter,
+  ArrowUpDown,
+  Edit3,
+  Trash2,
+  Plus,
+  FileText,
+  Image,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+
+const PAGE_SIZE = 50;
+
+type SortField = 'id' | 'title' | 'author' | 'year' | 'pages' | 'rating';
 
 interface MasterTableViewProps {
   books: Book[];
@@ -23,24 +38,44 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
   onOpenCover,
   onOpenFichamento,
 }) => {
+  const controlId = useId();
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+
   const [filterMonth, setFilterMonth] = useState<string>('Todos');
   const [filterFormat, setFilterFormat] = useState<string>('Todos');
   const [filterRating, setFilterRating] = useState<string>('Todos');
   const [filterLanguage, setFilterLanguage] = useState<string>('Todos');
 
-  const [sortField, setSortField] = useState<'id' | 'title' | 'author' | 'year' | 'pages' | 'rating'>('id');
+  const [sortField, setSortField] = useState<SortField>('id');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, filterMonth, filterFormat, filterRating, filterLanguage]);
+
+  const availableLanguageOptions = useMemo(
+    () => languageOptions(...books.map((book) => book.language)),
+    [books]
+  );
 
   // Filtered & Sorted list
   const filteredBooks = useMemo(() => {
+    const normalizedQuery = normalizeString(deferredSearchTerm);
+
     return books
       .filter((book) => {
+        const canonicalNat = canonicalCountry(book.nationality);
         const matchesSearch =
-          book.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          book.author.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          book.nationality.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          String(book.year).includes(searchTerm);
+          !normalizedQuery ||
+          normalizeString(book.title).includes(normalizedQuery) ||
+          normalizeString(book.author).includes(normalizedQuery) ||
+          normalizeString(canonicalNat).includes(normalizedQuery) ||
+          normalizeString(book.nationality).includes(normalizedQuery) ||
+          normalizeString(String(book.year)).includes(normalizedQuery);
 
         const matchesMonth = filterMonth === 'Todos' || book.month === filterMonth;
         const matchesFormat = filterFormat === 'Todos' || book.format === filterFormat;
@@ -51,25 +86,46 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
       })
       .sort((a, b) => {
         // "#" follows reading order (year, month, position), not the order the books were created.
-        if (sortField === 'id') return sortOrder === 'asc' ? compareReadingOrder(a, b) : compareReadingOrder(b, a);
+        if (sortField === 'id') {
+          return sortOrder === 'asc' ? compareReadingOrder(a, b) : compareReadingOrder(b, a);
+        }
         // Unknown publication year (0) stays at the end in both directions.
-        if (sortField === 'year' && a.year !== b.year && (!a.year || !b.year)) return a.year ? -1 : 1;
-
-        let valA = a[sortField];
-        let valB = b[sortField];
-
-        if (typeof valA === 'string') {
-          valA = (valA as string).toLowerCase();
-          valB = (valB as string).toLowerCase();
+        if (sortField === 'year' && a.year !== b.year && (!a.year || !b.year)) {
+          return a.year ? -1 : 1;
         }
 
+        if (sortField === 'title' || sortField === 'author') {
+          const cmp = a[sortField].localeCompare(b[sortField], 'pt-BR', { sensitivity: 'base' });
+          return sortOrder === 'asc' ? cmp : -cmp;
+        }
+
+        const valA = a[sortField];
+        const valB = b[sortField];
         if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
         if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
         return 0;
       });
-  }, [books, searchTerm, filterMonth, filterFormat, filterRating, filterLanguage, sortField, sortOrder]);
+  }, [
+    books,
+    deferredSearchTerm,
+    filterMonth,
+    filterFormat,
+    filterRating,
+    filterLanguage,
+    sortField,
+    sortOrder,
+  ]);
 
-  const handleSortToggle = (field: 'id' | 'title' | 'author' | 'year' | 'pages' | 'rating') => {
+  const totalPages = Math.max(1, Math.ceil(filteredBooks.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const visibleBooks = useMemo(() => {
+    if (showAll) return filteredBooks;
+    const startIndex = (safePage - 1) * PAGE_SIZE;
+    return filteredBooks.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [filteredBooks, showAll, safePage]);
+
+  const handleSortToggle = (field: SortField) => {
     if (sortField === field) {
       setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
     } else {
@@ -78,6 +134,16 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
     }
   };
 
+  const getAriaSort = (field: SortField): 'ascending' | 'descending' | 'none' => {
+    if (sortField !== field) return 'none';
+    return sortOrder === 'asc' ? 'ascending' : 'descending';
+  };
+
+  const rangeStart = filteredBooks.length === 0 ? 0 : showAll ? 1 : (safePage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = showAll
+    ? filteredBooks.length
+    : Math.min(safePage * PAGE_SIZE, filteredBooks.length);
+
   return (
     <div className="space-y-4">
       {/* Search & Filter Header Bar */}
@@ -85,8 +151,12 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Search Box */}
           <div className="relative flex-1">
-            <Search size={16} className="absolute left-3 top-2.5 text-stone-400" />
+            <label htmlFor={`${controlId}-search`} className="sr-only">
+              Buscar por título, autor, país ou ano
+            </label>
+            <Search size={16} className="absolute left-3 top-2.5 text-stone-400 pointer-events-none" />
             <input
+              id={`${controlId}-search`}
               type="text"
               placeholder="Buscar por título, autor, país ou ano..."
               value={searchTerm}
@@ -97,6 +167,7 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
 
           {/* Quick Add Button */}
           <button
+            type="button"
             onClick={onAddBook}
             className="flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-semibold shadow transition-all cursor-pointer shrink-0"
           >
@@ -112,7 +183,11 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           </span>
 
           {/* Month Filter */}
+          <label htmlFor={`${controlId}-month`} className="sr-only">
+            Filtrar por mês
+          </label>
           <select
+            id={`${controlId}-month`}
             value={filterMonth}
             onChange={(e) => setFilterMonth(e.target.value)}
             className="px-2.5 py-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 focus:outline-none focus:border-amber-500"
@@ -126,7 +201,11 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           </select>
 
           {/* Format Filter */}
+          <label htmlFor={`${controlId}-format`} className="sr-only">
+            Filtrar por formato
+          </label>
           <select
+            id={`${controlId}-format`}
             value={filterFormat}
             onChange={(e) => setFilterFormat(e.target.value)}
             className="px-2.5 py-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 focus:outline-none focus:border-amber-500"
@@ -141,7 +220,11 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           </select>
 
           {/* Rating Filter */}
+          <label htmlFor={`${controlId}-rating`} className="sr-only">
+            Filtrar por avaliação
+          </label>
           <select
+            id={`${controlId}-rating`}
             value={filterRating}
             onChange={(e) => setFilterRating(e.target.value)}
             className="px-2.5 py-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 focus:outline-none focus:border-amber-500"
@@ -156,18 +239,31 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           </select>
 
           {/* Language Filter */}
+          <label htmlFor={`${controlId}-language`} className="sr-only">
+            Filtrar por idioma
+          </label>
           <select
+            id={`${controlId}-language`}
             value={filterLanguage}
             onChange={(e) => setFilterLanguage(e.target.value)}
             className="px-2.5 py-1.5 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 focus:outline-none focus:border-amber-500"
           >
             <option value="Todos">Idioma: Todos</option>
-            {languageOptions(...books.map((book) => book.language)).map((option) => <option key={option} value={option}>{option}</option>)}
+            {availableLanguageOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
           </select>
 
           {/* Clear Filters Button */}
-          {(filterMonth !== 'Todos' || filterFormat !== 'Todos' || filterRating !== 'Todos' || filterLanguage !== 'Todos' || searchTerm) && (
+          {(filterMonth !== 'Todos' ||
+            filterFormat !== 'Todos' ||
+            filterRating !== 'Todos' ||
+            filterLanguage !== 'Todos' ||
+            searchTerm) && (
             <button
+              type="button"
               onClick={() => {
                 setSearchTerm('');
                 setFilterMonth('Todos');
@@ -193,69 +289,86 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-stone-100 dark:bg-stone-800 border-b border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 font-mono uppercase text-[10px] tracking-wider">
-                <th
-                  onClick={() => handleSortToggle('id')}
-                  className="py-3 px-3 cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
+                <th scope="col" aria-sort={getAriaSort('id')} className="p-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSortToggle('id')}
+                    className="w-full py-3 px-3 flex items-center gap-1 uppercase tracking-wider font-mono text-[10px] text-left cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                  >
                     <span>ID (#)</span>
                     <ArrowUpDown size={11} />
-                  </div>
+                  </button>
                 </th>
-                <th className="py-3 px-3">Mês</th>
-                <th
-                  onClick={() => handleSortToggle('title')}
-                  className="py-3 px-3 cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
+                <th scope="col" className="py-3 px-3">
+                  Mês
+                </th>
+                <th scope="col" aria-sort={getAriaSort('title')} className="p-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSortToggle('title')}
+                    className="w-full py-3 px-3 flex items-center gap-1 uppercase tracking-wider font-mono text-[10px] text-left cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                  >
                     <span>Título</span>
                     <ArrowUpDown size={11} />
-                  </div>
+                  </button>
                 </th>
-                <th
-                  onClick={() => handleSortToggle('author')}
-                  className="py-3 px-3 cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
+                <th scope="col" aria-sort={getAriaSort('author')} className="p-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSortToggle('author')}
+                    className="w-full py-3 px-3 flex items-center gap-1 uppercase tracking-wider font-mono text-[10px] text-left cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                  >
                     <span>Autor</span>
                     <ArrowUpDown size={11} />
-                  </div>
+                  </button>
                 </th>
-                <th
-                  onClick={() => handleSortToggle('year')}
-                  className="py-3 px-3 cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors text-center"
-                >
-                  <div className="flex items-center justify-center gap-1">
+                <th scope="col" aria-sort={getAriaSort('year')} className="p-0 text-center">
+                  <button
+                    type="button"
+                    onClick={() => handleSortToggle('year')}
+                    className="w-full py-3 px-3 flex items-center justify-center gap-1 uppercase tracking-wider font-mono text-[10px] cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                  >
                     <span>Ano</span>
                     <ArrowUpDown size={11} />
-                  </div>
+                  </button>
                 </th>
-                <th
-                  onClick={() => handleSortToggle('pages')}
-                  className="py-3 px-3 cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors text-center"
-                >
-                  <div className="flex items-center justify-center gap-1">
+                <th scope="col" aria-sort={getAriaSort('pages')} className="p-0 text-center">
+                  <button
+                    type="button"
+                    onClick={() => handleSortToggle('pages')}
+                    className="w-full py-3 px-3 flex items-center justify-center gap-1 uppercase tracking-wider font-mono text-[10px] cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                  >
                     <span>Pág</span>
                     <ArrowUpDown size={11} />
-                  </div>
+                  </button>
                 </th>
-                <th className="py-3 px-3">Nacionalidade</th>
-                <th className="py-3 px-3">Formato</th>
-                <th className="py-3 px-3">Idioma</th>
-                <th
-                  onClick={() => handleSortToggle('rating')}
-                  className="py-3 px-3 cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors text-center"
-                >
-                  <div className="flex items-center justify-center gap-1">
+                <th scope="col" className="py-3 px-3">
+                  Nacionalidade
+                </th>
+                <th scope="col" className="py-3 px-3">
+                  Formato
+                </th>
+                <th scope="col" className="py-3 px-3">
+                  Idioma
+                </th>
+                <th scope="col" aria-sort={getAriaSort('rating')} className="p-0 text-center">
+                  <button
+                    type="button"
+                    onClick={() => handleSortToggle('rating')}
+                    className="w-full py-3 px-3 flex items-center justify-center gap-1 uppercase tracking-wider font-mono text-[10px] cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                  >
                     <span>Nota</span>
                     <ArrowUpDown size={11} />
-                  </div>
+                  </button>
                 </th>
-                <th className="py-3 px-3 text-right">Ações</th>
+                <th scope="col" className="py-3 px-3 text-right">
+                  Ações
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-              {filteredBooks.map((book) => {
+              {visibleBooks.map((book) => {
+                const displayCountry = canonicalCountry(book.nationality);
                 return (
                   <tr
                     key={book.id}
@@ -294,8 +407,8 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
                     {/* Nationality */}
                     <td className="py-2.5 px-3">
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-stone-100 dark:bg-stone-800 border border-stone-200/60 dark:border-stone-700/60 font-medium text-stone-800 dark:text-stone-200">
-                        <CountryFlag country={book.nationality} size="xs" />
-                        <span>{book.nationality}</span>
+                        <CountryFlag country={displayCountry} size="xs" />
+                        <span>{displayCountry}</span>
                       </span>
                     </td>
 
@@ -323,8 +436,9 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
                       <div className="flex items-center justify-end gap-1">
                         {onOpenCover && (
                           <button
+                            type="button"
                             onClick={() => onOpenCover(book)}
-                            className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                            className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
                             title="Ver capa destacada"
                           >
                             <Image size={14} />
@@ -332,26 +446,29 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
                         )}
                         {onOpenFichamento && (
                           <button
+                            type="button"
                             onClick={() => onOpenFichamento(book)}
-                            className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors relative"
+                            className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors relative cursor-pointer"
                             title="Fichamento de leitura"
                           >
                             <FileText size={14} />
-                            {book.fichamento?.items?.some(i => i.text || i.page) && (
+                            {book.fichamento?.items?.some((i) => i.text || i.page) && (
                               <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                             )}
                           </button>
                         )}
                         <button
+                          type="button"
                           onClick={() => onEditBook(book)}
-                          className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                          className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
                           title="Editar registro"
                         >
                           <Edit3 size={14} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => onDeleteBook(book.id)}
-                          className="p-1 rounded text-stone-500 hover:text-rose-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                          className="p-1 rounded text-stone-500 hover:text-rose-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
                           title="Excluir registro"
                         >
                           <Trash2 size={14} />
@@ -364,6 +481,54 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer */}
+        {filteredBooks.length > PAGE_SIZE && (
+          <div className="px-4 py-3 bg-stone-50 dark:bg-stone-900/80 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-stone-500 dark:text-stone-400 font-mono">
+              Exibindo {rangeStart}–{rangeEnd} de {filteredBooks.length} leituras
+            </span>
+
+            <div className="flex items-center gap-2">
+              {!showAll && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft size={14} />
+                    <span>Anterior</span>
+                  </button>
+                  <span className="px-2 font-mono text-stone-600 dark:text-stone-400">
+                    Página {safePage} de {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    <span>Próxima</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                aria-pressed={showAll}
+                onClick={() => setShowAll((prev) => !prev)}
+                className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-semibold transition-colors cursor-pointer"
+              >
+                {showAll ? `Paginar (${PAGE_SIZE} por página)` : 'Mostrar todos'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

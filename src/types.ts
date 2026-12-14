@@ -60,11 +60,11 @@ export interface Book {
   coverFallback?: string;  // Small embedded copy shown if coverUrl (a Drive link) cannot load
   notes?: string;          // Optional user notes
   genre?: string;          // Optional literary genre
-  status?: 'read' | 'reading' | 'wishlist'; // Status of reading (default: 'read')
+  status?: 'read' | 'reading' | 'wishlist' | 'fichamento'; // Status of reading (default: 'read')
   fichamento?: FichamentoData; // Fichamento de leitura
 }
 
-export type TabType = 'journal' | 'reading' | 'dashboard' | 'matrix' | 'table' | 'wrapped' | 'wishlist';
+export type TabType = 'journal' | 'reading' | 'fichamentos' | 'dashboard' | 'matrix' | 'table' | 'wrapped' | 'wishlist';
 
 export interface CountryStat {
   country: string;

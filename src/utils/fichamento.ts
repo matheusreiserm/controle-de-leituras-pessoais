@@ -1,4 +1,5 @@
-import type { FichamentoData, FichamentoItem, FichamentoSection } from '../types';
+import type { Book, FichamentoData, FichamentoItem, FichamentoSection } from '../types';
+import { canonicalCountry, normalizeString } from './helpers';
 import { escapeHtml, quoteToHtml, quoteToMarkdown, quoteToPlainText } from './quoteText';
 
 /**
@@ -8,11 +9,190 @@ import { escapeHtml, quoteToHtml, quoteToMarkdown, quoteToPlainText } from './qu
 export type FichamentoItemStatus = 'published' | 'edited' | 'new' | 'removed';
 
 export function hasContent(item: Pick<FichamentoItem, 'page' | 'text'>): boolean {
-  return !!(item.page.trim() || item.text.trim());
+  return !!((item.page || '').trim() || (item.text || '').trim());
 }
 
 export function createEmptyItem(): FichamentoItem {
-  return { id: String(Date.now() + Math.random()), page: '', text: '' };
+  return { id: crypto.randomUUID(), page: '', text: '' };
+}
+
+export function hasFichamentoContent(book: Pick<Book, 'status' | 'fichamento'>): boolean {
+  if (book.status === 'fichamento') return true;
+  const fichamento = book.fichamento;
+  if (!fichamento) return false;
+  return Boolean(
+    fichamento.items?.some(hasContent) ||
+    (fichamento.sections?.length ?? 0) > 0 ||
+    fichamento.reference?.trim(),
+  );
+}
+
+export interface AuthorFichamentoGroup {
+  author: string;
+  nationality?: string;
+  books: Book[];
+  totalQuotes: number;
+}
+
+function countDiacritics(value: string): number {
+  return (value.normalize('NFD').match(/[\u0300-\u036f]/g) || []).length;
+}
+
+function pickMostFrequentSpelling(
+  groupCounts: ReadonlyMap<string, number>,
+  fallbackCounts?: ReadonlyMap<string, number>,
+): string {
+  const entries = [...groupCounts.entries()];
+  entries.sort((a, b) => {
+    if (b[1] !== a[1]) return b[1] - a[1];
+    const fbDiff = (fallbackCounts?.get(b[0]) ?? 0) - (fallbackCounts?.get(a[0]) ?? 0);
+    if (fbDiff !== 0) return fbDiff;
+    const accentDiff = countDiacritics(b[0]) - countDiacritics(a[0]);
+    if (accentDiff !== 0) return accentDiff;
+    return a[0].localeCompare(b[0], 'pt-BR');
+  });
+  return entries[0]?.[0] ?? '';
+}
+
+function pickMostFrequentNationality(counts: ReadonlyMap<string, number>): string | undefined {
+  if (counts.size === 0) return undefined;
+  const entries = [...counts.entries()];
+  entries.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
+  return entries[0]?.[0];
+}
+
+function bookMatchesFichamentoSearch(book: Book, normSearch: string): boolean {
+  if (normalizeString(book.author || '').includes(normSearch)) return true;
+  if (normalizeString(book.title || '').includes(normSearch)) return true;
+  const fichamento = book.fichamento;
+  if (!fichamento) return false;
+  if (fichamento.reference && normalizeString(fichamento.reference).includes(normSearch)) return true;
+  if (
+    fichamento.sections?.some(
+      (sec) =>
+        normalizeString(sec.title || '').includes(normSearch) ||
+        (sec.author ? normalizeString(sec.author).includes(normSearch) : false),
+    )
+  ) {
+    return true;
+  }
+  if (
+    fichamento.items?.some(
+      (item) =>
+        normalizeString(item.page || '').includes(normSearch) ||
+        normalizeString(item.text || '').includes(normSearch) ||
+        normalizeString(quoteToPlainText(item.text || '')).includes(normSearch),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function groupFichamentosByAuthor(
+  books: Book[],
+  options?: {
+    search?: string;
+    filter?: 'all' | 'readings' | 'standalone';
+    sort?: 'author' | 'quotes' | 'books';
+  },
+): AuthorFichamentoGroup[] {
+  const filter = options?.filter ?? 'all';
+  const sort = options?.sort ?? 'author';
+  const normSearch = normalizeString(options?.search || '');
+
+  // Track overall author spellings and nationalities as fallback
+  const globalAuthorMeta = new Map<
+    string,
+    { spellings: Map<string, number>; nationalities: Map<string, number> }
+  >();
+  for (const book of books) {
+    const rawAuthor = (book.author || '').trim();
+    const key = normalizeString(rawAuthor);
+    if (!key) continue;
+    let meta = globalAuthorMeta.get(key);
+    if (!meta) {
+      meta = { spellings: new Map(), nationalities: new Map() };
+      globalAuthorMeta.set(key, meta);
+    }
+    meta.spellings.set(rawAuthor, (meta.spellings.get(rawAuthor) ?? 0) + 1);
+    const nat = canonicalCountry(book.nationality || '');
+    if (nat) {
+      meta.nationalities.set(nat, (meta.nationalities.get(nat) ?? 0) + 1);
+    }
+  }
+
+  const quoteCountOf = (book: Book): number =>
+    (book.fichamento?.items || []).filter(hasContent).length;
+
+  const grouped = new Map<
+    string,
+    {
+      books: Book[];
+      spellings: Map<string, number>;
+      nationalities: Map<string, number>;
+    }
+  >();
+
+  for (const book of books) {
+    if (!hasFichamentoContent(book)) continue;
+    if (filter === 'standalone' && book.status !== 'fichamento') continue;
+    if (filter === 'readings' && book.status === 'fichamento') continue;
+    if (normSearch && !bookMatchesFichamentoSearch(book, normSearch)) continue;
+
+    const rawAuthor = (book.author || '').trim() || 'Autor desconhecido';
+    const key = normalizeString(rawAuthor) || '__unknown__';
+
+    let entry = grouped.get(key);
+    if (!entry) {
+      entry = {
+        books: [],
+        spellings: new Map(),
+        nationalities: new Map(),
+      };
+      grouped.set(key, entry);
+    }
+
+    entry.books.push(book);
+    entry.spellings.set(rawAuthor, (entry.spellings.get(rawAuthor) ?? 0) + 1);
+    const nat = canonicalCountry(book.nationality || '');
+    if (nat) {
+      entry.nationalities.set(nat, (entry.nationalities.get(nat) ?? 0) + 1);
+    }
+  }
+
+  const result: AuthorFichamentoGroup[] = [];
+  for (const [key, entry] of grouped) {
+    const fallbackMeta = globalAuthorMeta.get(key);
+    const author = pickMostFrequentSpelling(entry.spellings, fallbackMeta?.spellings);
+    const nationality =
+      pickMostFrequentNationality(entry.nationalities) ??
+      (fallbackMeta ? pickMostFrequentNationality(fallbackMeta.nationalities) : undefined);
+
+    const sortedBooks = [...entry.books].sort(
+      (a, b) => quoteCountOf(b) - quoteCountOf(a) || a.title.localeCompare(b.title, 'pt-BR'),
+    );
+    const totalQuotes = sortedBooks.reduce((sum, b) => sum + quoteCountOf(b), 0);
+
+    result.push({
+      author,
+      ...(nationality ? { nationality } : {}),
+      books: sortedBooks,
+      totalQuotes,
+    });
+  }
+
+  result.sort((a, b) => {
+    if (sort === 'quotes') {
+      return b.totalQuotes - a.totalQuotes || a.author.localeCompare(b.author, 'pt-BR');
+    }
+    if (sort === 'books') {
+      return b.books.length - a.books.length || a.author.localeCompare(b.author, 'pt-BR');
+    }
+    return a.author.localeCompare(b.author, 'pt-BR');
+  });
+
+  return result;
 }
 
 /** Saved items with content and unique ids (old backups may repeat or lack ids). */
@@ -70,10 +250,10 @@ export function itemsToPublish(items: FichamentoItem[], removed: ReadonlySet<str
     .map((item) => ({ ...item, page: item.page.trim(), text: item.text.trim() }));
 }
 
-/** "11" → "p. 11"; values that already say where they are ("p. 45", "cap. 3", "Kindle 120") stay as typed. */
+/** "11" → "p. 11"; values that already say where they are ("p. 45", "2024, p. 15", "Kindle 120") stay as typed. */
 export function pageLabel(page: string): string {
   const value = page.trim();
-  return /^\d/.test(value) ? `p. ${value}` : value;
+  return /^\d+(?:\s*[-–—,]\s*\d+)*$/.test(value) ? `p. ${value}` : value;
 }
 
 /** Quotes with text, grouped by the table of contents, numbered in reading order across groups. */
@@ -183,8 +363,10 @@ export function fichamentoFileName(title: string): string {
 
 // ---- Sumário (collections of stories or essays) ----
 
-/** First page number in what was typed: "p. 45" → 45, "12-13" → 12, "cap. 3" → 3. */
+/** First page number in what was typed: "p. 45" → 45, "2024, p. 15" → 15, "12-13" → 12, "cap. 3" → 3. */
 export function firstPage(page: string): number | undefined {
+  const explicit = page.match(/\bp(?:p\.?|[áa]g\.?|\.)?\s*(\d+)/i);
+  if (explicit) return Number(explicit[1]);
   const match = page.match(/\d+/);
   return match ? Number(match[0]) : undefined;
 }
@@ -270,11 +452,17 @@ function stable(value: unknown): string {
 const sameItem = (left: FichamentoItem, right: FichamentoItem) =>
   left.page === right.page && left.text === right.text && (left.sectionId ?? '') === (right.sectionId ?? '');
 
+const sameSection = (left: FichamentoSection, right: FichamentoSection) =>
+  left.title === right.title &&
+  left.startPage === right.startPage &&
+  (left.author ?? '') === (right.author ?? '');
+
 /**
  * What to save when publishing `local`, edited from `base`, while the cloud now holds `remote`.
- * If nobody else changed it, `local` is saved as is. Otherwise both sides are kept, quote by quote:
- * what was added or edited on either side stays, what was deleted on one side and left untouched on
- * the other goes away, and an edit wins over a deletion so that no text is lost.
+ * If nobody else changed it, `local` is saved as is. Otherwise both sides are kept, quote by quote
+ * and section by section: what was added or edited on either side stays, what was deleted on one side
+ * and left untouched on the other goes away, and an edit (or kept quote referencing a section) wins
+ * over a deletion so that no text or section link is lost.
  */
 export function mergeFichamento(
   base: FichamentoData | undefined,
@@ -302,8 +490,41 @@ export function mergeFichamento(
     if (!baseItems.has(there.id) && !localIds.has(there.id)) items.push(there);
   }
 
+  const baseSections = new Map((base?.sections || []).map((sec) => [sec.id, sec]));
+  const localSections = new Map((local.sections || []).map((sec) => [sec.id, sec]));
+  const remoteSections = new Map((remote?.sections || []).map((sec) => [sec.id, sec]));
+  const mergedSections = new Map<string, FichamentoSection>();
+
+  for (const sec of local.sections || []) {
+    const before = baseSections.get(sec.id);
+    const there = remoteSections.get(sec.id);
+    if (!before) mergedSections.set(sec.id, sec);
+    else if (!sameSection(sec, before)) mergedSections.set(sec.id, sec);
+    else if (there) mergedSections.set(sec.id, there);
+  }
+  for (const [id, before] of baseSections) {
+    const there = remoteSections.get(id);
+    if (!localSections.has(id) && there && !sameSection(there, before)) {
+      mergedSections.set(id, there);
+    }
+  }
+  for (const there of remote?.sections || []) {
+    if (!baseSections.has(there.id) && !localSections.has(there.id)) {
+      mergedSections.set(there.id, there);
+    }
+  }
+  for (const item of items) {
+    if (item.sectionId && !mergedSections.has(item.sectionId)) {
+      const referenced =
+        remoteSections.get(item.sectionId) ??
+        localSections.get(item.sectionId) ??
+        baseSections.get(item.sectionId);
+      if (referenced) mergedSections.set(referenced.id, referenced);
+    }
+  }
+
+  const sections = mergedSections.size > 0 ? sortSections([...mergedSections.values()]) : undefined;
   const reference = (local.reference ?? '') !== (base?.reference ?? '') ? local.reference : remote?.reference ?? local.reference;
-  const sections = stable(local.sections ?? []) !== stable(base?.sections ?? []) ? local.sections : remote?.sections;
   return {
     fichamento: {
       ...(reference !== undefined ? { reference } : {}),

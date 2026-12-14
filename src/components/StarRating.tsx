@@ -30,9 +30,15 @@ export const StarRating: React.FC<StarRatingProps> = ({
             key={starValue}
             type="button"
             disabled={readOnly}
+            aria-label={
+              readOnly ? undefined : `${starValue} ${starValue === 1 ? 'estrela' : 'estrelas'}`
+            }
+            aria-pressed={readOnly ? undefined : isFilled}
             onClick={() => !readOnly && onChange?.(starValue)}
             className={`transition-transform duration-100 ${
-              readOnly ? 'cursor-default' : 'cursor-pointer hover:scale-125 focus:outline-none'
+              readOnly
+                ? 'cursor-default'
+                : 'cursor-pointer hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm'
             }`}
           >
             <Star

@@ -124,6 +124,24 @@ export function backupsToRetire(verified: DriveFile[]): DriveFile[] {
   return newestFirst.filter((file) => !keep.has(file.id));
 }
 
+export const LAST_DRIVE_BACKUP_KEY = 'leituras_last_drive_backup_at';
+
+export function getLastDriveBackupAt(): string | null {
+  try {
+    return localStorage.getItem(LAST_DRIVE_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function recordLastDriveBackupAt(iso: string = new Date().toISOString()): void {
+  try {
+    localStorage.setItem(LAST_DRIVE_BACKUP_KEY, iso);
+  } catch {
+    /* storage optional */
+  }
+}
+
 let exportInProgress = false;
 export async function exportToGoogleDrive(books: Book[], interactive = true, automatic = false): Promise<Result> {
   if (exportInProgress) return { success: false, message: 'Já há um backup em andamento. Aguarde a conclusão.' };
@@ -137,6 +155,7 @@ export async function exportToGoogleDrive(books: Book[], interactive = true, aut
     const latest = versions[0];
     const hash = await fingerprint(books);
     if (latest?.appProperties?.contentHash === hash && latest.appProperties.verified === 'true') {
+      recordLastDriveBackupAt();
       return { success: true, message: 'Backup ignorado: o acervo não mudou desde a última versão verificada.', folderId };
     }
     if (automatic && latest?.modifiedTime && latest.appProperties?.verified === 'true' && Date.now() - Date.parse(latest.modifiedTime) < DAY) {
@@ -181,18 +200,51 @@ export async function exportToGoogleDrive(books: Book[], interactive = true, aut
         await request(`${API}/${encodeURIComponent(file.id)}`, { method: 'DELETE' });
       }
     } catch { retentionWarning = ' As cópias antigas foram mantidas porque a limpeza não foi concluída.'; }
+    recordLastDriveBackupAt();
     return { success: true, message: `Backup salvo e conferido: ${name} (${books.length} leituras).${retentionWarning}`, fileId: saved.id, folderId };
   } catch (error) {
     return { success: false, message: error instanceof Error ? error.message : 'Falha ao salvar o backup no Drive.' };
   } finally { exportInProgress = false; }
 }
 
-export async function importFromGoogleDrive(interactive = true): Promise<Result> {
+export async function listDriveBackups(
+  interactive = true
+): Promise<{ success: boolean; message: string; files?: DriveFile[]; folderId?: string }> {
   try {
     const request = await connection(interactive);
     const folderId = await findFolder(request, false);
-    const file = (await backups(request, folderId))[0];
-    if (!file) return { success: false, message: 'Nenhum backup de leituras foi encontrado na pasta Backups do aplicativo.', folderId };
+    const files = await backups(request, folderId);
+    return {
+      success: true,
+      message: files.length > 0
+        ? `${files.length} backup(s) encontrado(s) no Google Drive.`
+        : 'Nenhum backup de leituras foi encontrado na pasta Backups do aplicativo.',
+      files,
+      folderId,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : 'Falha ao listar os backups do Drive.',
+    };
+  }
+}
+
+export async function importFromGoogleDrive(interactive = true, fileId?: string): Promise<Result> {
+  try {
+    const request = await connection(interactive);
+    const folderId = await findFolder(request, false);
+    const versions = await backups(request, folderId);
+    const file = fileId ? versions.find((entry) => entry.id === fileId) : versions[0];
+    if (!file) {
+      return {
+        success: false,
+        message: fileId
+          ? 'O backup selecionado não foi encontrado na pasta Backups do aplicativo.'
+          : 'Nenhum backup de leituras foi encontrado na pasta Backups do aplicativo.',
+        folderId,
+      };
+    }
     if (file.appProperties?.verified === 'false') throw new Error(`O backup "${file.name}" não concluiu a conferência. Exporte uma nova cópia ou restaure um backup anterior pelo arquivo JSON.`);
     const text = await (await request(`${API}/${encodeURIComponent(file.id)}?alt=media`)).text();
     const books = parseBackup(text, file);

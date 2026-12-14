@@ -1,8 +1,8 @@
 import { resolveCoverUrl } from '../utils/covers';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Book } from '../types';
 import { currentYear, isRead } from '../utils/readingOrder';
-import { canonicalCountry } from '../utils/helpers';
+import { canonicalCountry, normalizeString } from '../utils/helpers';
 import { Sparkles, Trophy, Flame, Globe2, Award, Star } from 'lucide-react';
 
 interface WrappedViewProps {
@@ -18,32 +18,59 @@ export const WrappedView: React.FC<WrappedViewProps> = ({ books, availableYears 
     return availableYears.length > 0 ? Math.max(...availableYears) : currentYear();
   });
 
-  const yearBooks = books.filter((b) => isRead(b) && b.readingYear === selectedYear);
+  const yearBooks = useMemo(
+    () => books.filter((b) => isRead(b) && b.readingYear === selectedYear),
+    [books, selectedYear]
+  );
 
   const totalBooks = yearBooks.length;
-  const totalPages = yearBooks.reduce((acc, b) => acc + (b.pages || 0), 0);
+  const totalPages = useMemo(
+    () => yearBooks.reduce((acc, b) => acc + (b.pages || 0), 0),
+    [yearBooks]
+  );
 
-  // Author counts
-  const authorCounts: Record<string, number> = {};
-  yearBooks.forEach((b) => {
-    if (b.author) authorCounts[b.author] = (authorCounts[b.author] || 0) + 1;
-  });
-
-  let topAuthor = '';
-  let topAuthorCount = 0;
-  Object.entries(authorCounts).forEach(([author, count]) => {
-    if (count > topAuthorCount) {
-      topAuthor = author;
-      topAuthorCount = count;
+  // Author counts (normalized & trimmed keys)
+  const { topAuthor, topAuthorCount } = useMemo(() => {
+    const authorCounts = new Map<string, { displayName: string; count: number }>();
+    for (const b of yearBooks) {
+      const trimmed = (b.author || '').trim();
+      if (!trimmed) continue;
+      const key = normalizeString(trimmed);
+      const entry = authorCounts.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        authorCounts.set(key, { displayName: trimmed, count: 1 });
+      }
     }
-  });
+
+    let bestAuthor = '';
+    let bestCount = 0;
+    for (const { displayName, count } of authorCounts.values()) {
+      if (count > bestCount) {
+        bestAuthor = displayName;
+        bestCount = count;
+      }
+    }
+
+    return { topAuthor: bestAuthor, topAuthorCount: bestCount };
+  }, [yearBooks]);
 
   // Top rated books
-  const topBooks = yearBooks.filter((b) => b.rating >= 5).slice(0, 6);
+  const topBooks = useMemo(
+    () => yearBooks.filter((b) => b.rating >= 5).slice(0, 6),
+    [yearBooks]
+  );
 
   // Geography
-  const countries = Array.from(new Set(yearBooks.map((b) => canonicalCountry(b.nationality)).filter(Boolean)));
-  const continents = Array.from(new Set(yearBooks.map((b) => b.continent).filter(Boolean)));
+  const countries = useMemo(
+    () => Array.from(new Set(yearBooks.map((b) => canonicalCountry(b.nationality)).filter(Boolean))),
+    [yearBooks]
+  );
+  const continents = useMemo(
+    () => Array.from(new Set(yearBooks.map((b) => b.continent).filter(Boolean))),
+    [yearBooks]
+  );
 
   return (
     <div className="space-y-6 pb-12">

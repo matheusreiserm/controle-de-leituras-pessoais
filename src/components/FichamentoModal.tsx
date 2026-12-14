@@ -34,8 +34,12 @@ interface FichamentoModalProps {
 }
 
 function getDefaultReference(b: Book): string {
-  const authorUpper = b.author ? b.author.toUpperCase() : 'AUTOR';
-  return `${authorUpper}. ${b.title}. ${b.year || ''}. (${b.pages || 0} pág.)`;
+  const authorUpper = b.author ? b.author.trim().toUpperCase() : 'AUTOR';
+  const title = (b.title || '').trim();
+  const parts = [`${authorUpper}.`, `${title}.`];
+  if (b.year > 0) parts.push(`${b.year}.`);
+  if (b.pages > 0) parts.push(`(${b.pages} pág.)`);
+  return parts.join(' ');
 }
 
 interface AutoGrowTextareaProps {
@@ -154,6 +158,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     setEditing(new Set());
     setRemoved(new Set());
     setFocusRequest(first ? { id: first.id, field: 'page' } : null);
+    setExportOpen(false);
     setSaveError('');
     setJustPublished(false);
   }, [book, isOpen]);
@@ -298,7 +303,16 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     onClose();
   };
 
-  shortcuts.current = { close: handleClose, publish: () => void handlePublish() };
+  shortcuts.current = {
+    close: () => {
+      if (exportOpen) {
+        setExportOpen(false);
+        return;
+      }
+      handleClose();
+    },
+    publish: () => void handlePublish(),
+  };
 
   const handleCopyFormatted = async () => {
     setExportOpen(false);

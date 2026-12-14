@@ -7,6 +7,7 @@ import {
   MigrationProgress,
 } from '../lib/firestoreBooks';
 import { FIRESTORE_DATABASE_ID } from '../lib/firebase';
+import { Modal } from './Modal';
 import {
   Database,
   CheckCircle2,
@@ -156,11 +157,17 @@ export const MigrationModal: React.FC<MigrationModalProps> = ({
   const isConnectionOffline = connectionError?.includes('Conexão') || connectionError?.includes('offline');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-sm animate-in fade-in duration-200">
-      <div
-        className="bg-stone-900 border border-stone-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal
+      isOpen={isOpen}
+      onClose={() => {
+        if (!isRunning) onClose();
+      }}
+      labelledBy="migration-modal-title"
+      maxWidthClass="max-w-2xl"
+      closeOnBackdrop={!isRunning}
+      backdropClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/85 backdrop-blur-sm animate-in fade-in duration-200"
+      panelClassName="bg-stone-900 border border-stone-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] focus:outline-none"
+    >
         {/* Modal Header */}
         <div className="p-5 border-b border-stone-800/80 bg-stone-950/80 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -169,7 +176,7 @@ export const MigrationModal: React.FC<MigrationModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-serif font-bold text-base text-stone-100">
+                <h2 id="migration-modal-title" className="font-serif font-bold text-base text-stone-100">
                   Migração Segura para o Firestore
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
@@ -183,7 +190,9 @@ export const MigrationModal: React.FC<MigrationModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-stone-400 hover:text-stone-200 hover:bg-stone-800 rounded-lg transition-colors cursor-pointer"
+            disabled={isRunning}
+            aria-label="Fechar"
+            className="p-1.5 text-stone-400 hover:text-stone-200 hover:bg-stone-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
           >
             <X size={18} />
           </button>
@@ -407,7 +416,6 @@ export const MigrationModal: React.FC<MigrationModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

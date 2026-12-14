@@ -3,7 +3,7 @@ import { MONTHS_LIST } from './helpers';
 
 export const currentYear = (): number => new Date().getFullYear();
 
-/** Books on the reading log; in-progress and wishlist books carry no reading number. */
+/** Books on the reading log; in-progress, wishlist, and standalone fichamento (status: 'fichamento') books carry no reading number. */
 export function isRead(book: Pick<Book, 'status'>): boolean {
   return !book.status || book.status === 'read';
 }

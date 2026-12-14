@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { INITIAL_BOOKS } from '../src/data/initialBooks';
 import type { Book } from '../src/types';
 import { compareDecades, getDecade } from '../src/utils/helpers';
-import { nextMonthPosition, overallReadingNumbers, planNewReading, renumberYears } from '../src/utils/readingOrder';
+import { isRead, monthReadingNumbers, nextMonthPosition, overallReadingNumbers, planNewReading, renumberYears } from '../src/utils/readingOrder';
 
 const years = [2023, 2024, 2025, 2026];
 const read2026 = INITIAL_BOOKS.filter((b) => b.readingYear === 2026 && b.status !== 'reading');
@@ -92,3 +92,34 @@ test('decades run before 1900, 1900, 1910… with unknown years last', () => {
   const labels = ['Anos 2020', 'Sem ano informado', 'Anos 1910', 'Antes de 1900', 'Anos 1900', 'Anos 1990'];
   assert.deepEqual([...labels].sort(compareDecades), ['Antes de 1900', 'Anos 1900', 'Anos 1910', 'Anos 1990', 'Anos 2020', 'Sem ano informado']);
 });
+
+test('standalone status: fichamento books carry no reading numbers and never shift readings', () => {
+  const fichamentoDraft = draft('Março', 2026, 'fichamento');
+  assert.equal(isRead(fichamentoDraft), false);
+  assert.equal(isRead({ status: 'read' }), true);
+  assert.equal(isRead({}), true);
+
+  const plan = planNewReading(INITIAL_BOOKS, fichamentoDraft);
+  assert.equal(plan.yearBookId, undefined);
+  assert.deepEqual(plan, { monthId: 1, shifted: [] });
+
+  const fichamentoBook: Book = {
+    ...fichamentoDraft,
+    id: 9500,
+    monthId: 1,
+    pages: 0,
+    rating: 0,
+  };
+  const withFichamento = [...INITIAL_BOOKS, fichamentoBook];
+
+  assert.equal(nextMonthPosition(withFichamento, 2026, 'Março'), nextMonthPosition(INITIAL_BOOKS, 2026, 'Março'));
+  assert.deepEqual(renumberYears(withFichamento, years), []);
+
+  const overall = overallReadingNumbers(withFichamento);
+  const monthly = monthReadingNumbers(withFichamento);
+  assert.equal(overall.has(fichamentoBook.id), false);
+  assert.equal(monthly.has(fichamentoBook.id), false);
+  assert.equal(overall.size, overallReadingNumbers(INITIAL_BOOKS).size);
+  assert.equal(monthly.size, monthReadingNumbers(INITIAL_BOOKS).size);
+});
+

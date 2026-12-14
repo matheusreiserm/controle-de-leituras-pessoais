@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  deleteField,
   getDocsFromServer,
   onSnapshot,
   writeBatch,
@@ -283,8 +284,14 @@ export async function saveFichamento(
       const book = current.data() as Book;
       const result = mergeFichamento(base, next, book.fichamento);
       // Validates the size of the whole document before writing the single field.
-      prepareBookForWrite({ ...book, fichamento: result.fichamento });
-      transaction.update(ref, { fichamento: withoutUndefined(result.fichamento) });
+      const prepared = prepareBookForWrite({ ...book, fichamento: result.fichamento });
+      const updates: Record<string, any> = {
+        fichamento: withoutUndefined(result.fichamento),
+      };
+      if (book.coverFallback && !prepared.coverFallback) {
+        updates.coverFallback = deleteField();
+      }
+      transaction.update(ref, updates);
       return result;
     });
   } catch (error) {
@@ -326,7 +333,21 @@ export async function createUserBook(
       }
 
       const lastId = counter.exists() ? Number(counterData?.lastId) || 0 : currentMaximum;
-      const book = buildBook(lastId + 1);
+      let candidateId = lastId + 1;
+      let foundFree = false;
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const snap = await transaction.get(bookRef(userId, candidateId));
+        if (!snap.exists()) {
+          foundFree = true;
+          break;
+        }
+        candidateId++;
+      }
+      if (!foundFree) {
+        throw new Error('Não foi possível alocar um ID livre para a nova leitura. Tente novamente.');
+      }
+
+      const book = buildBook(candidateId);
       const recent = Object.entries({ ...requestIds, [requestId]: book.id })
         .sort(([, left], [, right]) => right - left)
         .slice(0, KEPT_REQUEST_IDS);
@@ -427,12 +448,14 @@ export async function migrateBooksToFirestore(
     throw new Error(friendly);
   }
 
-  // Step 2: Batch upload in chunks of 50 (Firestore limit is 500 ops per batch)
+  // Step 2: Batch upload in chunks of 8 (each bounded document is <= 900 KB, staying below Firestore's 10 MiB request limit)
   const BATCH_SIZE = 8;
+  let maxMigratedId = 0;
   for (let i = 0; i < booksToMigrate.length; i += BATCH_SIZE) {
     const chunk = booksToMigrate.slice(i, i + BATCH_SIZE);
     const batch = writeBatch(db);
     let batchOperations = 0;
+    let batchMaxId = 0;
 
     for (const book of chunk) {
       const docId = String(book.id);
@@ -447,6 +470,7 @@ export async function migrateBooksToFirestore(
           const sanitized = prepareBookForWrite(book);
           batch.set(docRef, sanitized, { merge: true });
           batchOperations++;
+          batchMaxId = Math.max(batchMaxId, book.id);
           progress.imported++;
           progress.processed++;
         } catch (e: any) {
@@ -460,6 +484,7 @@ export async function migrateBooksToFirestore(
     if (batchOperations > 0) {
       try {
         await batch.commit();
+        maxMigratedId = Math.max(maxMigratedId, batchMaxId);
       } catch (err: any) {
         progress.errors += batchOperations;
         progress.imported -= batchOperations;
@@ -473,13 +498,12 @@ export async function migrateBooksToFirestore(
   }
 
   progress.isComplete = true;
-  if (progress.errors === 0 && booksToMigrate.length > 0) {
+  if (progress.imported > 0 && maxMigratedId > 0) {
     const counterRef = doc(db, 'users', userId, 'metadata', 'bookIdCounter');
-    const maxId = booksToMigrate.reduce((maximum, book) => Math.max(maximum, book.id), 0);
     await runTransaction(db, async (transaction) => {
       const counter = await transaction.get(counterRef);
       const lastId = counter.exists() ? Number(counter.data().lastId) || 0 : 0;
-      transaction.set(counterRef, { lastId: Math.max(lastId, maxId) }, { merge: true });
+      transaction.set(counterRef, { lastId: Math.max(lastId, maxMigratedId) }, { merge: true });
     });
   }
   if (onProgress) {
@@ -487,6 +511,41 @@ export async function migrateBooksToFirestore(
   }
 
   return progress;
+}
+
+/**
+ * Updates only the specified fields on existing books in chunks of 400, without deleting or
+ * overwriting unrelated fields or documents.
+ */
+export async function updateBookFields(
+  userId: string,
+  patches: Array<{ id: number; fields: Partial<Book> }>
+): Promise<number> {
+  const path = getUserBooksPath(userId);
+  try {
+    const updates: Array<{ id: number; data: Record<string, any> }> = [];
+    for (const patch of patches) {
+      const { id: _omittedId, ...rest } = patch.fields;
+      const data = withoutUndefined(rest) as Record<string, any>;
+      if (Object.keys(data).length > 0) {
+        updates.push({ id: patch.id, data });
+      }
+    }
+
+    let updated = 0;
+    for (let index = 0; index < updates.length; index += 400) {
+      const chunk = updates.slice(index, index + 400);
+      const batch = writeBatch(db);
+      chunk.forEach(({ id, data }) => {
+        batch.update(bookRef(userId, id), data);
+      });
+      await batch.commit();
+      updated += chunk.length;
+    }
+    return updated;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 /**
