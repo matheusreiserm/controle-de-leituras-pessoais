@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Book, TabType } from '../types';
 import { calculateDashboardStats } from '../utils/helpers';
 import {
@@ -17,6 +17,7 @@ import {
   CloudUpload,
   Sun,
   Moon,
+  FileText,
 } from 'lucide-react';
 import { applyTheme, currentTheme, type Theme } from '../lib/theme';
 
@@ -33,6 +34,8 @@ interface HeaderProps {
   userEmail?: string | null;
   onLogout?: () => void;
   readingBooksCount?: number;
+  fichamentosCount?: number;
+  backupNeedsAttention?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -48,8 +51,10 @@ export const Header: React.FC<HeaderProps> = ({
   userEmail,
   onLogout,
   readingBooksCount = 0,
+  fichamentosCount = 0,
+  backupNeedsAttention = false,
 }) => {
-  const stats = calculateDashboardStats(books);
+  const stats = useMemo(() => calculateDashboardStats(books), [books]);
   const [theme, setTheme] = useState<Theme>(currentTheme);
   const toggleTheme = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
@@ -194,6 +199,29 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             <button
+              onClick={() => onSelectTab('fichamentos')}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
+                activeTab === 'fichamentos'
+                  ? 'bg-amber-500 text-on-accent font-bold shadow-sm'
+                  : 'text-stone-300 hover:text-white hover:bg-stone-800'
+              }`}
+            >
+              <FileText size={15} />
+              <span>Fichamentos</span>
+              {fichamentosCount > 0 && (
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                    activeTab === 'fichamentos'
+                      ? 'bg-stone-950 text-amber-400'
+                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  }`}
+                >
+                  {fichamentosCount}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => onSelectTab('dashboard')}
               className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
                 activeTab === 'dashboard'
@@ -243,10 +271,25 @@ export const Header: React.FC<HeaderProps> = ({
             {onOpenBackupModal && (
               <button
                 onClick={onOpenBackupModal}
-                className="p-2 bg-stone-800 hover:bg-stone-700 text-amber-400 border border-stone-700 rounded-lg shadow transition-all shrink-0 cursor-pointer flex items-center justify-center"
-                title="Importar ou exportar o acervo completo no Google Drive"
+                className="relative p-2 bg-stone-800 hover:bg-stone-700 text-amber-400 border border-stone-700 rounded-lg shadow transition-all shrink-0 cursor-pointer flex items-center justify-center"
+                title={
+                  backupNeedsAttention
+                    ? 'Importar ou exportar o acervo no Google Drive — atenção: autorização do Drive pendente ou expirada'
+                    : 'Importar ou exportar o acervo completo no Google Drive'
+                }
+                aria-label={
+                  backupNeedsAttention
+                    ? 'Importar ou exportar o acervo no Google Drive (atenção necessária)'
+                    : 'Importar ou exportar o acervo completo no Google Drive'
+                }
               >
                 <CloudUpload size={18} className="text-amber-400" />
+                {backupNeedsAttention && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-stone-900"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             )}
 

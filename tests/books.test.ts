@@ -53,3 +53,64 @@ test('a backup round trip keeps every field of every book, nothing added or drop
   assert.equal(restored.isValid, true, restored.error);
   assert.deepEqual(JSON.parse(JSON.stringify(restored.books)), JSON.parse(JSON.stringify(original)));
 });
+
+test('validateBackupPayload round-trips standalone status: fichamento books cleanly', () => {
+  const standalone = {
+    ...INITIAL_BOOKS[0],
+    id: 999,
+    pages: 0,
+    rating: 0,
+    yearBookId: undefined,
+    status: 'fichamento' as const,
+    fichamento: {
+      reference: 'BENJAMIN, Walter. 1994.',
+      items: [{ id: 'f1', page: 'p. 114', text: 'A experiência que passa de boca em boca.' }],
+    },
+  };
+  const restored = validateBackupPayload(JSON.parse(JSON.stringify(createBackupPayload([standalone]))));
+  assert.equal(restored.isValid, true, restored.error);
+  assert.equal(restored.books?.[0].status, 'fichamento');
+  assert.equal(restored.books?.[0].yearBookId, undefined);
+  assert.equal(restored.books?.[0].pages, 0);
+  assert.equal(restored.books?.[0].rating, 0);
+  assert.deepEqual(restored.books?.[0].fichamento, standalone.fichamento);
+});
+
+test('validateBackupPayload ignores null and non-object entries in fichamento.items and sanitizes monthId and yearBookId', () => {
+  const raw = [
+    {
+      ...INITIAL_BOOKS[0],
+      id: 101,
+      monthId: -4,
+      yearBookId: -1,
+      fichamento: {
+        reference: 'REF',
+        items: [null, undefined, 'invalido', [], { id: 'ok', page: '10', text: 'Citação válida.' }, { id: '', page: '12', text: 'Sem id.' }],
+      },
+    },
+    {
+      ...INITIAL_BOOKS[1],
+      id: 102,
+      monthId: Number.NaN,
+      yearBookId: Number.NaN,
+    },
+    {
+      ...INITIAL_BOOKS[2],
+      id: 103,
+      monthId: 'abc',
+      yearBookId: 0,
+    },
+  ];
+  const restored = validateBackupPayload(raw);
+  assert.equal(restored.isValid, true, restored.error);
+  assert.equal(restored.books?.[0].monthId, 1);
+  assert.equal(restored.books?.[0].yearBookId, undefined);
+  assert.equal(restored.books?.[0].fichamento?.items.length, 2);
+  assert.equal(restored.books?.[0].fichamento?.items[0].id, 'ok');
+  assert.ok(restored.books?.[0].fichamento?.items[1].id.length);
+  assert.equal(restored.books?.[1].monthId, 1);
+  assert.equal(restored.books?.[1].yearBookId, undefined);
+  assert.equal(restored.books?.[2].monthId, 1);
+  assert.equal(restored.books?.[2].yearBookId, undefined);
+});
+

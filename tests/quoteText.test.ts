@@ -157,7 +157,7 @@ test('what is copied from a quote pastes back into a quote with its marks and pa
   }
 });
 
-test('Ctrl+I and Ctrl+B wrap the selection, toggle off, and combine', () => {
+test('Ctrl+I and Ctrl+B wrap the selection, toggle off, combine, and apply line-by-line across multiline selections', () => {
   const apply = (value: string, start: number, end: number, kind: 'italic' | 'bold') => {
     const edit = markerEdit(value, start, end, kind);
     const next = value.slice(0, edit.from) + edit.insert + value.slice(edit.to);
@@ -172,6 +172,27 @@ test('Ctrl+I and Ctrl+B wrap the selection, toggle off, and combine', () => {
   assert.deepEqual(apply('um mar azul', 2, 7, 'bold'), { next: 'um **mar** azul', selected: 'mar' });
   assert.deepEqual(apply('um *mar* azul', 3, 8, 'italic'), { next: 'um mar azul', selected: 'mar' });
   assert.equal(apply('um ', 3, 3, 'italic').next, 'um **');
+
+  // Multiline selection applies markers line by line, skipping blank lines and ___ page-turn lines
+  const multiline = 'primeira linha\n___\n\nsegunda linha';
+  const wrappedMulti = apply(multiline, 0, multiline.length, 'italic');
+  assert.equal(wrappedMulti.next, '*primeira linha*\n___\n\n*segunda linha*');
+  // Toggling again on the already-wrapped multiline selection removes markers line by line
+  const toggledOffMulti = apply(wrappedMulti.next, 0, wrappedMulti.next.length, 'italic');
+  assert.equal(toggledOffMulti.next, multiline);
+
+  // Mixed multiline selection wraps unwrapped lines first without double-wrapping already wrapped lines
+  const mixed = '**já negrito**\nainda normal';
+  const unifiedBold = apply(mixed, 0, mixed.length, 'bold');
+  assert.equal(unifiedBold.next, '**já negrito**\n**ainda normal**');
+  assert.equal(apply(unifiedBold.next, 0, unifiedBold.next.length, 'bold').next, 'já negrito\nainda normal');
+});
+
+test('intraword asterisk inside bold preserves outer bold and literal star, and quoteToMarkdown escapes literal underscores', () => {
+  assert.deepEqual(parseQuote('**texto com a*b no meio**'), [
+    { kind: 'text', text: 'texto com a*b no meio', italic: false, bold: true },
+  ]);
+  assert.equal(quoteToMarkdown('nome_de_arquivo e *termo_italico*\n___\nfim_linha'), 'nome\\_de\\_arquivo e *termo\\_italico*\nfim\\_linha');
 });
 
 test('quotes saved before keep reading exactly as they did', () => {

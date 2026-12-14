@@ -3,32 +3,60 @@ const TIME_KEY = 'google_drive_oauth_token_time';
 const MAX_AGE = 50 * 60 * 1000;
 let cached: { token: string; savedAt: number } | null = null;
 
-export function setAccessToken(token: string | null) {
+function clearLegacyLocalStorageToken(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(TOKEN_KEY);
+      window.localStorage.removeItem(TIME_KEY);
+    }
+  } catch {
+    /* Storage is optional when unavailable (e.g. Node tests or restricted browsers). */
+  }
+}
+
+export function setAccessToken(token: string | null): void {
   cached = token ? { token, savedAt: Date.now() } : null;
-  for (const storageName of ['localStorage', 'sessionStorage'] as const) {
-    try {
-      const storage = window[storageName];
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
       if (cached) {
-        storage.setItem(TOKEN_KEY, cached.token);
-        storage.setItem(TIME_KEY, String(cached.savedAt));
-      } else { storage.removeItem(TOKEN_KEY); storage.removeItem(TIME_KEY); }
-    } catch { /* Memory-only operation when storage is unavailable. */ }
+        window.sessionStorage.setItem(TOKEN_KEY, cached.token);
+        window.sessionStorage.setItem(TIME_KEY, String(cached.savedAt));
+      } else {
+        window.sessionStorage.removeItem(TOKEN_KEY);
+        window.sessionStorage.removeItem(TIME_KEY);
+      }
+    }
+  } catch {
+    /* Memory-only operation when sessionStorage is unavailable. */
+  }
+  if (!cached) {
+    clearLegacyLocalStorageToken();
   }
 }
 
 export function getAccessToken(): string | null {
   if (!cached) {
-    for (const storageName of ['localStorage', 'sessionStorage'] as const) {
-      try {
-        const storage = window[storageName];
-        const token = storage.getItem(TOKEN_KEY);
-        const savedAt = Number(storage.getItem(TIME_KEY));
-        if (token && savedAt > 0) { cached = { token, savedAt }; break; }
-      } catch { /* Storage is optional. */ }
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const token = window.sessionStorage.getItem(TOKEN_KEY);
+        const savedAt = Number(window.sessionStorage.getItem(TIME_KEY));
+        if (token && Number.isFinite(savedAt) && savedAt > 0) {
+          cached = { token, savedAt };
+        }
+      }
+    } catch {
+      /* Storage is optional. */
     }
   }
   if (!cached) return null;
   const age = Date.now() - cached.savedAt;
-  if (!Number.isFinite(age) || age < 0 || age >= MAX_AGE) { setAccessToken(null); return null; }
+  if (!Number.isFinite(age) || age < 0 || age >= MAX_AGE) {
+    setAccessToken(null);
+    return null;
+  }
   return cached.token;
+}
+
+export function hasActiveDriveToken(): boolean {
+  return getAccessToken() !== null;
 }

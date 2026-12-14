@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Book } from '../types';
-import { calculateCountryStats, getContinentColors } from '../utils/helpers';
+import { calculateCountryStats, getContinentColors, normalizeString } from '../utils/helpers';
 import { BookCard } from './BookCard';
 import { CountryFlag } from './CountryFlag';
 import { Globe, UserCheck, Search, ChevronDown, ChevronUp, BookOpen, Layers, Filter } from 'lucide-react';
@@ -12,6 +12,15 @@ interface NationalityMatrixViewProps {
   onOpenCover?: (book: Book) => void;
   onOpenFichamento?: (book: Book) => void;
 }
+
+const CONTINENT_TABS = [
+  { key: 'Todos', label: 'Todos' },
+  { key: 'América', label: 'América' },
+  { key: 'Europa', label: 'Europa' },
+  { key: 'África', label: 'África' },
+  { key: 'Ásia', label: 'Ásia' },
+  { key: 'Oceania', label: 'Oceania' },
+] as const;
 
 export const NationalityMatrixView: React.FC<NationalityMatrixViewProps> = ({
   books,
@@ -25,41 +34,57 @@ export const NationalityMatrixView: React.FC<NationalityMatrixViewProps> = ({
   const [sortBy, setSortBy] = useState<'volume' | 'authors' | 'ratio'>('volume');
   const [expandedCountry, setExpandedCountry] = useState<string | null>(null);
 
-  const countryStats = calculateCountryStats(books);
+  const countryStats = useMemo(() => calculateCountryStats(books), [books]);
 
-  // Continents list for filter
-  const continentTabs = [
-    { key: 'Todos', label: 'Todos' },
-    { key: 'América', label: 'América' },
-    { key: 'Europa', label: 'Europa' },
-    { key: 'África', label: 'África' },
-    { key: 'Ásia', label: 'Ásia' },
-    { key: 'Oceania', label: 'Oceania' },
-  ];
+  const continentCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      Todos: books.length,
+      América: 0,
+      Europa: 0,
+      África: 0,
+      Ásia: 0,
+      Oceania: 0,
+    };
+    for (const b of books) {
+      if (b.continent === 'América do Sul' || b.continent === 'América do Norte') {
+        counts['América'] = (counts['América'] ?? 0) + 1;
+      } else if (b.continent) {
+        counts[b.continent] = (counts[b.continent] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [books]);
 
   // Filter & Sort
-  const filteredStats = countryStats
-    .filter((cs) => {
-      const matchesSearch =
-        cs.country.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        cs.authorsList.some((a) => a.toLowerCase().includes(searchTerm.toLowerCase()));
-      const matchesContinent =
-        selectedContinent === 'Todos'
-          ? true
-          : selectedContinent === 'América'
-          ? cs.continent === 'América do Sul' || cs.continent === 'América do Norte'
-          : cs.continent === selectedContinent;
-      return matchesSearch && matchesContinent;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'volume') return b.volume - a.volume || b.uniqueAuthors - a.uniqueAuthors;
-      if (sortBy === 'authors') return b.uniqueAuthors - a.uniqueAuthors || b.volume - a.volume;
-      const ratioA = a.volume / a.uniqueAuthors;
-      const ratioB = b.volume / b.uniqueAuthors;
-      return ratioB - ratioA;
-    });
+  const filteredStats = useMemo(() => {
+    const normalizedSearch = normalizeString(searchTerm);
+    return countryStats
+      .filter((cs) => {
+        const matchesSearch =
+          !normalizedSearch ||
+          normalizeString(cs.country).includes(normalizedSearch) ||
+          cs.authorsList.some((a) => normalizeString(a).includes(normalizedSearch));
+        const matchesContinent =
+          selectedContinent === 'Todos'
+            ? true
+            : selectedContinent === 'América'
+            ? cs.continent === 'América do Sul' || cs.continent === 'América do Norte'
+            : cs.continent === selectedContinent;
+        return matchesSearch && matchesContinent;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'volume') return b.volume - a.volume || b.uniqueAuthors - a.uniqueAuthors;
+        if (sortBy === 'authors') return b.uniqueAuthors - a.uniqueAuthors || b.volume - a.volume;
+        const ratioA = a.uniqueAuthors > 0 ? a.volume / a.uniqueAuthors : 0;
+        const ratioB = b.uniqueAuthors > 0 ? b.volume / b.uniqueAuthors : 0;
+        return ratioB - ratioA;
+      });
+  }, [countryStats, searchTerm, selectedContinent, sortBy]);
 
-  const totalVolume = countryStats.reduce((acc, c) => acc + c.volume, 0);
+  const totalVolume = useMemo(
+    () => countryStats.reduce((acc, c) => acc + c.volume, 0),
+    [countryStats]
+  );
 
   return (
     <div className="space-y-6">
@@ -150,14 +175,10 @@ export const NationalityMatrixView: React.FC<NationalityMatrixViewProps> = ({
             <span>Filtrar por Continente</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {continentTabs.map((tab) => {
+            {CONTINENT_TABS.map((tab) => {
               const colors = getContinentColors(tab.key);
               const isSelected = selectedContinent === tab.key;
-              const count = books.filter((b) => {
-                if (tab.key === 'Todos') return true;
-                if (tab.key === 'América') return b.continent === 'América do Sul' || b.continent === 'América do Norte';
-                return b.continent === tab.key;
-              }).length;
+              const count = continentCounts[tab.key] ?? 0;
 
               if (tab.key === 'Todos') {
                 return (

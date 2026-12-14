@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { Book } from '../src/types';
 import {
+  firstPage,
   formatFichamentoText,
+  groupFichamentosByAuthor,
+  hasFichamentoContent,
   itemStatus,
   itemsToPublish,
   loadPublishedItems,
@@ -48,11 +52,15 @@ test('saved quotes load with unique ids and without empty entries', () => {
   assert.deepEqual(loadPublishedItems(undefined), []);
 });
 
-test('bare page numbers read as pages; other locations stay as typed', () => {
+test('bare page numbers read as pages; other locations stay as typed and firstPage prefers explicit page markers', () => {
   assert.equal(pageLabel('11'), 'p. 11');
   assert.equal(pageLabel('12-13'), 'p. 12-13');
   assert.equal(pageLabel('p. 45'), 'p. 45');
+  assert.equal(pageLabel('2024, p. 15'), '2024, p. 15');
   assert.equal(pageLabel('Kindle 120'), 'Kindle 120');
+  assert.equal(firstPage('vol. 2, p. 45'), 45);
+  assert.equal(firstPage('2024, p. 15'), 15);
+  assert.equal(firstPage('12-13'), 12);
 });
 
 test('copied text lists the quotes under the reference', () => {
@@ -153,3 +161,223 @@ test('a local edit wins over the other device, and over its deletion', async () 
   assert.equal(fichamento.reference, 'OUTRA');
   assert.equal(fichamento.sections, undefined);
 });
+
+test('mergeFichamento preserves remote sections alongside remote quotes and prevents orphan sectionIds', async () => {
+  const { mergeFichamento } = await import('../src/utils/fichamento');
+  const base = {
+    reference: 'REF',
+    items: [saved[0]],
+    sections: [{ id: 's1', title: 'Introdução', startPage: 1 }],
+  };
+  const remote = {
+    reference: 'REF',
+    items: [
+      saved[0],
+      { id: 'remote-q', page: '40', text: 'Trecho remoto do ensaio.', sectionId: 's-remote' },
+    ],
+    sections: [
+      { id: 's1', title: 'Introdução revista', startPage: 1 },
+      { id: 's-remote', title: 'Ensaio sobre o tempo', startPage: 35, author: 'Borges' },
+    ],
+  };
+  const local = {
+    reference: 'REF',
+    items: [
+      saved[0],
+      { id: 'local-q', page: '20', text: 'Trecho local.', sectionId: 's-local' },
+    ],
+    sections: [
+      { id: 's1', title: 'Introdução', startPage: 1 },
+      { id: 's-local', title: 'Capítulo central', startPage: 15 },
+    ],
+  };
+
+  const { fichamento, merged } = mergeFichamento(base, local, remote);
+  assert.equal(merged, true);
+  assert.deepEqual(
+    fichamento.items.map((i) => i.id),
+    ['a', 'local-q', 'remote-q'],
+  );
+  assert.deepEqual(fichamento.sections, [
+    { id: 's1', title: 'Introdução revista', startPage: 1 },
+    { id: 's-local', title: 'Capítulo central', startPage: 15 },
+    { id: 's-remote', title: 'Ensaio sobre o tempo', startPage: 35, author: 'Borges' },
+  ]);
+
+  // If remote deleted a section that a locally added quote still references, that section survives.
+  const remoteDeletedSection = { reference: 'REF', items: [saved[0]] };
+  const localReferencingBaseSection = {
+    reference: 'REF',
+    items: [saved[0], { id: 'linked', page: '5', text: 'Ligado à introdução.', sectionId: 's1' }],
+    sections: [{ id: 's1', title: 'Introdução', startPage: 1 }],
+  };
+  const rescued = mergeFichamento(base, localReferencingBaseSection, remoteDeletedSection);
+  assert.deepEqual(rescued.fichamento.sections, [{ id: 's1', title: 'Introdução', startPage: 1 }]);
+});
+
+test('hasFichamentoContent detects standalone fichamentos and non-empty integrated fichamentos', () => {
+  assert.equal(hasFichamentoContent({ status: 'fichamento', fichamento: undefined }), true);
+  assert.equal(hasFichamentoContent({ status: 'read', fichamento: undefined }), false);
+  assert.equal(
+    hasFichamentoContent({
+      status: 'read',
+      fichamento: { reference: '   ', items: [{ id: '1', page: ' ', text: '  ' }], sections: [] },
+    }),
+    false,
+  );
+  assert.equal(
+    hasFichamentoContent({
+      status: 'read',
+      fichamento: { items: [{ id: '1', page: '12', text: 'Uma citação.' }] },
+    }),
+    true,
+  );
+  assert.equal(
+    hasFichamentoContent({
+      status: 'reading',
+      fichamento: { reference: 'ASSIS, 1899.', items: [] },
+    }),
+    true,
+  );
+});
+
+test('groupFichamentosByAuthor groups integrated and standalone fichamentos, supports accent-insensitive search, filters and sorts', () => {
+  const buildBook = (partial: Partial<Book> & Pick<Book, 'id' | 'title' | 'author'>): Book => ({
+    year: 2000,
+    pages: 200,
+    nationality: 'Brasil',
+    continent: 'América do Sul',
+    format: 'Físico',
+    language: 'Português',
+    rating: 5,
+    month: 'Janeiro',
+    monthId: 1,
+    readingYear: 2026,
+    status: 'read',
+    ...partial,
+  });
+
+  const books: Book[] = [
+    buildBook({
+      id: 1,
+      title: 'Dom Casmurro',
+      author: 'Machado de Assis',
+      status: 'read',
+      fichamento: {
+        items: [
+          { id: 'm1', page: '14', text: 'Olhos de *ressaca* e memória viva.' },
+          { id: 'm2', page: '40', text: 'Outra passagem.' },
+        ],
+      },
+    }),
+    buildBook({
+      id: 2,
+      title: 'Papéis Avulsos',
+      author: 'Machado de Assis',
+      status: 'fichamento',
+      pages: 0,
+      rating: 0,
+      fichamento: {
+        items: [{ id: 'm3', page: '88', text: 'O espelho interior.' }],
+      },
+    }),
+    buildBook({
+      id: 3,
+      title: 'Ficções',
+      author: 'Jorge Luis Borges',
+      nationality: 'Argentina',
+      status: 'reading',
+      fichamento: {
+        items: [
+          { id: 'b1', page: '10', text: 'A biblioteca interminável.' },
+          { id: 'b2', page: '15', text: 'Labirinto circular.' },
+          { id: 'b3', page: '22', text: 'Terceira nota.' },
+          { id: 'b4', page: '30', text: 'Quarta nota.' },
+        ],
+      },
+    }),
+    buildBook({
+      id: 4,
+      title: 'Sobre a Fotografia',
+      author: 'Susan Sontag',
+      nationality: 'EUA',
+      status: 'fichamento',
+      fichamento: {
+        reference: 'SONTAG, 1977.',
+        items: [],
+      },
+    }),
+    buildBook({
+      id: 5,
+      title: 'Leitura sem fichamento',
+      author: 'Machado de Assis',
+      status: 'read',
+    }),
+  ];
+
+  // Accent/case variations of the same author merge into a single group preferring the accented name
+  const accentMerge = groupFichamentosByAuthor([
+    buildBook({ id: 10, title: 'Ensaio sobre a Cegueira', author: 'Jose Saramago', nationality: 'Portugal', status: 'read', fichamento: { items: [{ id: 's1', page: '1', text: 'Se podes olhar, vê.' }] } }),
+    buildBook({ id: 11, title: 'Memorial do Convento', author: 'José Saramago', nationality: 'Portugal', status: 'fichamento', fichamento: { items: [{ id: 's2', page: '5', text: 'Baltasar e Blimunda.' }] } }),
+  ]);
+  assert.equal(accentMerge.length, 1);
+  assert.equal(accentMerge[0].author, 'José Saramago');
+  assert.equal(accentMerge[0].books.length, 2);
+  assert.equal(accentMerge[0].totalQuotes, 2);
+
+  // Default: all fichamentos, sorted by author (Borges, Machado, Sontag)
+  const all = groupFichamentosByAuthor(books);
+  assert.deepEqual(all.map((g) => g.author), ['Jorge Luis Borges', 'Machado de Assis', 'Susan Sontag']);
+  const machado = all.find((g) => g.author === 'Machado de Assis')!;
+  assert.equal(machado.books.length, 2);
+  assert.equal(machado.totalQuotes, 3);
+  assert.equal(machado.nationality, 'Brasil');
+  const sontag = all.find((g) => g.author === 'Susan Sontag')!;
+  assert.equal(sontag.nationality, 'Estados Unidos');
+
+  // Filter: readings vs standalone
+  const readingsOnly = groupFichamentosByAuthor(books, { filter: 'readings' });
+  assert.deepEqual(readingsOnly.map((g) => [g.author, g.books.length]), [
+    ['Jorge Luis Borges', 1],
+    ['Machado de Assis', 1],
+  ]);
+
+  const standaloneOnly = groupFichamentosByAuthor(books, { filter: 'standalone' });
+  assert.deepEqual(standaloneOnly.map((g) => [g.author, g.books.length]), [
+    ['Machado de Assis', 1],
+    ['Susan Sontag', 1],
+  ]);
+
+  // Accent-insensitive search across quote text, title, and author
+  assert.deepEqual(
+    groupFichamentosByAuthor(books, { search: 'memoria' }).map((g) => g.books.map((b) => b.title)),
+    [['Dom Casmurro']],
+  );
+  assert.deepEqual(
+    groupFichamentosByAuthor(books, { search: 'ficcoes' }).map((g) => g.author),
+    ['Jorge Luis Borges'],
+  );
+  assert.deepEqual(
+    groupFichamentosByAuthor(books, { search: 'papeis' }).map((g) => g.books.map((b) => b.title)),
+    [['Papéis Avulsos']],
+  );
+
+  // Sort: quotes vs books vs author
+  assert.deepEqual(
+    groupFichamentosByAuthor(books, { sort: 'quotes' }).map((g) => [g.author, g.totalQuotes]),
+    [
+      ['Jorge Luis Borges', 4],
+      ['Machado de Assis', 3],
+      ['Susan Sontag', 0],
+    ],
+  );
+  assert.deepEqual(
+    groupFichamentosByAuthor(books, { sort: 'books' }).map((g) => [g.author, g.books.length]),
+    [
+      ['Machado de Assis', 2],
+      ['Jorge Luis Borges', 1],
+      ['Susan Sontag', 1],
+    ],
+  );
+});
+

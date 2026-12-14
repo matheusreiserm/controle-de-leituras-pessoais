@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Book } from '../types';
 import { calculateDashboardStats, calculateCountryStats, compareDecades, getContinentColors } from '../utils/helpers';
 import { StarRating } from './StarRating';
@@ -11,11 +11,11 @@ interface DashboardViewProps {
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateToMatrix }) => {
-  const stats = calculateDashboardStats(books);
-  const countryStats = calculateCountryStats(books);
+  const stats = useMemo(() => calculateDashboardStats(books), [books]);
+  const countryStats = useMemo(() => calculateCountryStats(books), [books]);
 
-  // Top 10 countries for quick matrix preview
-  const topCountries = countryStats.slice(0, 8);
+  // Top 8 countries for quick matrix preview
+  const topCountries = useMemo(() => countryStats.slice(0, 8), [countryStats]);
 
   const renderDistributionBar = (
     label: string,
@@ -31,13 +31,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
           <div className="flex items-center gap-1.5 text-stone-700 dark:text-stone-300">
             <span>{label}</span>
             {extraBadge && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-stone-100 dark:bg-stone-800 text-stone-500">
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400">
                 {extraBadge}
               </span>
             )}
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-stone-500 dark:text-stone-400 font-mono">{count} {count === 1 ? 'livro' : 'livros'}</span>
+            <span className="text-stone-600 dark:text-stone-400 font-mono">{count} {count === 1 ? 'livro' : 'livros'}</span>
             <span className="font-bold text-stone-900 dark:text-stone-100 font-mono w-9 text-right">
               {percentage}%
             </span>
@@ -59,7 +59,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         {/* Card 1: Total Livros */}
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 text-xs font-medium">
+          <div className="flex items-center justify-between text-stone-400 text-xs font-medium">
             <span>Total Livros</span>
             <span className="p-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-600 rounded-lg">
               <BookOpen size={16} />
@@ -69,13 +69,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
             <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100 font-mono">
               {stats.totalBooks}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">Registrados no ano</p>
+            <p className="text-[11px] text-stone-400 mt-0.5">Registrados no ano</p>
           </div>
         </div>
 
         {/* Card 2: Total Páginas */}
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 text-xs font-medium">
+          <div className="flex items-center justify-between text-stone-400 text-xs font-medium">
             <span>Total Páginas</span>
             <span className="p-1.5 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 rounded-lg font-serif font-bold text-xs">
               PÁG
@@ -85,13 +85,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
             <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100 font-mono">
               {stats.totalPages.toLocaleString('pt-BR')}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">Páginas lidas</p>
+            <p className="text-[11px] text-stone-400 mt-0.5">Páginas lidas</p>
           </div>
         </div>
 
         {/* Card 3: Autores Únicos */}
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 text-xs font-medium">
+          <div className="flex items-center justify-between text-stone-400 text-xs font-medium">
             <span>Autores Únicos</span>
             <span className="p-1.5 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 rounded-lg">
               <UserCheck size={16} />
@@ -101,13 +101,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
             <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100 font-mono">
               {stats.uniqueAuthors}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">Diversidade de autores</p>
+            <p className="text-[11px] text-stone-400 mt-0.5">Diversidade de autores</p>
           </div>
         </div>
 
         {/* Card 4: Países Únicos */}
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 text-xs font-medium">
+          <div className="flex items-center justify-between text-stone-400 text-xs font-medium">
             <span>Países Únicos</span>
             <span className="p-1.5 bg-sky-50 dark:bg-sky-950/50 text-sky-600 rounded-lg">
               <Globe size={16} />
@@ -117,13 +117,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
             <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100 font-mono">
               {stats.uniqueCountries}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">Nacionalidades distintas</p>
+            <p className="text-[11px] text-stone-400 mt-0.5">Nacionalidades distintas</p>
           </div>
         </div>
 
         {/* Card 5: Média de Páginas */}
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 text-xs font-medium">
+          <div className="flex items-center justify-between text-stone-400 text-xs font-medium">
             <span>Média p/ Livro</span>
             <span className="p-1.5 bg-purple-50 dark:bg-purple-950/50 text-purple-600 rounded-lg">
               <Layers size={16} />
@@ -133,13 +133,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
             <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100 font-mono">
               {stats.averagePages}
             </span>
-            <p className="text-[11px] text-stone-500 mt-0.5">páginas / livro</p>
+            <p className="text-[11px] text-stone-400 mt-0.5">páginas / livro</p>
           </div>
         </div>
 
         {/* Card 6: Nota Média */}
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-stone-500 text-xs font-medium">
+          <div className="flex items-center justify-between text-stone-400 text-xs font-medium">
             <span>Avaliação Média</span>
             <span className="p-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-500 rounded-lg">
               <Star size={16} className="fill-amber-400" />
@@ -150,7 +150,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
               <span className="text-2xl sm:text-3xl font-extrabold text-amber-800 dark:text-amber-400 font-mono">
                 {stats.averageRating}
               </span>
-              <span className="text-xs text-stone-500">/ 6★</span>
+              <span className="text-xs text-stone-400">/ 6★</span>
             </div>
             <div className="mt-1">
               <StarRating rating={Math.round(stats.averageRating)} size="sm" />
@@ -220,7 +220,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
                       {c.uniqueAuthors} <span className="text-[10px] text-stone-400 font-normal">autores</span>
                     </td>
                     <td className="py-2.5 text-right pr-2 font-mono text-stone-300">
-                      {ratio} <span className="text-stone-500 text-[10px]">x/autor</span>
+                      {ratio} <span className="text-stone-400 text-[10px]">x/autor</span>
                     </td>
                   </tr>
                 );
@@ -247,7 +247,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
           </div>
 
           <div className="space-y-3">
-            {Object.entries(stats.byLanguage)
+            {Object.entries<number>(stats.byLanguage)
               .sort((a, b) => b[1] - a[1])
               .map(([lang, count]) =>
                 renderDistributionBar(
@@ -281,7 +281,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
           </div>
 
           <div className="space-y-3">
-            {Object.entries(stats.byFormat)
+            {Object.entries<number>(stats.byFormat)
               .sort((a, b) => b[1] - a[1])
               .map(([fmt, count]) =>
                 renderDistributionBar(
@@ -317,7 +317,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
           </div>
 
           <div className="space-y-3">
-            {Object.entries(stats.byContinent)
+            {Object.entries<number>(stats.byContinent)
               .sort((a, b) => b[1] - a[1])
               .map(([cont, count]) =>
                 renderDistributionBar(
@@ -346,7 +346,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ books, onNavigateT
 
           {/* Filled column by column, so reading down follows the decades in order. */}
           <div className="sm:columns-2 gap-x-6 [&>*]:mb-3 [&>*]:break-inside-avoid">
-            {Object.entries(stats.byDecade)
+            {Object.entries<number>(stats.byDecade)
               .sort((a, b) => compareDecades(a[0], b[0]))
               .map(([dec, count]) =>
                 renderDistributionBar(dec, count, stats.totalBooks, 'bg-stone-700 dark:bg-stone-300')

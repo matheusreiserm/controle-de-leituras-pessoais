@@ -1,17 +1,20 @@
-import { test, mock, beforeEach } from 'node:test';
+import { describe, test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_BOOKS } from '../src/data/initialBooks';
 import { createBackupPayload } from '../src/utils/backupValidation';
 
 let token: string | null = 'test-token';
-mock.module('../src/lib/firebase.ts', { namedExports: {
-  getAccessToken: () => token,
-  setAccessToken: (value: string | null) => { token = value; },
-  loginWithGoogle: async () => { token = 'renewed'; return { accessToken: token }; },
-  auth: { currentUser: { uid: 'test-user' } },
-  db: {},
-} });
-const { importFromGoogleDrive, exportToGoogleDrive } = await import('../src/lib/driveSync');
+mock.module('../src/lib/firebase.ts', {
+  exports: {
+    getAccessToken: () => token,
+    setAccessToken: (value: string | null) => { token = value; },
+    loginWithGoogle: async () => { token = 'renewed'; return { accessToken: token }; },
+    auth: { currentUser: { uid: 'test-user' } },
+    db: {},
+  },
+} as Parameters<typeof mock.module>[1]);
+const { importFromGoogleDrive, exportToGoogleDrive, listDriveBackups, backupsToRetire } = await import('../src/lib/driveSync');
+const { uploadCoverToDrive } = await import('../src/lib/driveCovers');
 const firestoreBooks = await import('../src/lib/firestoreBooks');
 const { areBookCollectionsEquivalent } = firestoreBooks;
 const book = { ...INITIAL_BOOKS[0], coverUrl: 'data:image/webp;base64,Y292ZXI=' };
@@ -23,6 +26,8 @@ let queryLog: string[];
 let content: Record<string, string>;
 let corruptUpload: boolean;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('drive sync & firestore helpers', () => {
 beforeEach(() => {
   token = 'test-token'; downloaded = []; created = []; deleted = []; queryLog = [];
   corruptUpload = false;
@@ -44,6 +49,10 @@ beforeEach(() => {
     if (q.includes('application/vnd.google-apps.folder')) return json({ files: [{ id: 'app-folder', name: 'Backups' }] });
     return json({ files });
   });
+});
+
+afterEach(() => {
+  mock.restoreAll();
 });
 
 test('imports structured backups with embedded covers', async () => {
@@ -139,7 +148,6 @@ test('expiry on a later Drive request renews authorization and retries that requ
 });
 
 test('a cover goes to the app folder in Drive, opened to anyone with the link', async () => {
-  const { uploadCoverToDrive } = await import('../src/lib/driveCovers');
   const url = await uploadCoverToDrive(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' }));
   assert.equal(url, 'https://lh3.googleusercontent.com/d/saved=w1000');
   const upload = created.find((call) => call.url.includes('uploadType=multipart'));
@@ -150,7 +158,6 @@ test('a cover goes to the app folder in Drive, opened to anyone with the link', 
 });
 
 test('besides the four newest backups, the newest of each month is kept for good', async () => {
-  const { backupsToRetire } = await import('../src/lib/driveSync');
   const at = (id: string, modifiedTime: string) => ({ id, name: `controle_leituras_backup_${id}.json`, modifiedTime });
   const verified = [
     at('nov-03', '2026-11-03T10:00:00Z'), at('nov-02', '2026-11-02T10:00:00Z'), at('nov-01', '2026-11-01T10:00:00Z'),
@@ -194,3 +201,40 @@ test('a restore writes only the books that differ from the cloud', () => {
   ];
   assert.deepEqual(firestoreBooks.booksToWrite(existing, prepared).map((data) => data.id), [2, 3]);
 });
+
+test('listDriveBackups returns valid backups ordered newest-first and ignores unrelated files', async () => {
+  files = [
+    { id: 'older', name: 'controle_leituras_backup_2026-08-01T10-00-00-000Z.json', modifiedTime: '2026-08-01T10:00:00Z', size: '900' },
+    { id: 'notes', name: 'anotacoes.json', modifiedTime: '2026-11-01T10:00:00Z', size: '120' },
+    { id: 'newer', name: 'controle_leituras_backup_2026-10-15T12-30-00-000Z.json', modifiedTime: '2026-10-15T12:30:00Z', size: '1400' },
+  ];
+  const listed = await listDriveBackups(true);
+  assert.equal(listed.success, true, listed.message);
+  assert.equal(listed.folderId, 'app-folder');
+  assert.deepEqual(listed.files?.map((file) => file.id), ['newer', 'older']);
+});
+
+test('importFromGoogleDrive(true, specificFileId) restores the requested backup version instead of the latest', async () => {
+  const olderBook = { ...INITIAL_BOOKS[1], title: 'Versão anterior restaurada' };
+  files = [
+    { id: 'newer', name: 'controle_leituras_backup_2026-10-15T12-30-00-000Z.json', modifiedTime: '2026-10-15T12:30:00Z', size: '1400' },
+    { id: 'older', name: 'controle_leituras_backup_2026-08-01T10-00-00-000Z.json', modifiedTime: '2026-08-01T10:00:00Z', size: '900' },
+  ];
+  content = {
+    newer: JSON.stringify(createBackupPayload([book])),
+    older: JSON.stringify(createBackupPayload([olderBook])),
+  };
+
+  const restored = await importFromGoogleDrive(true, 'older');
+  assert.equal(restored.success, true, restored.message);
+  assert.equal(restored.fileId, 'older');
+  assert.deepEqual(downloaded, ['older']);
+  assert.equal(restored.books?.[0].title, 'Versão anterior restaurada');
+
+  downloaded = [];
+  const missing = await importFromGoogleDrive(true, 'non-existent-id');
+  assert.equal(missing.success, false);
+  assert.deepEqual(downloaded, []);
+});
+});
+

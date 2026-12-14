@@ -1,4 +1,4 @@
-import { Book, FormatType, LanguageType, MonthName } from '../types';
+import { Book, ContinentType, FichamentoData, FormatType, LanguageType, MonthName } from '../types';
 import { MONTHS_LIST } from './helpers';
 
 export const CURRENT_BACKUP_VERSION = '1.0.0';
@@ -151,25 +151,32 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
     const validPages = Number.isFinite(pages) && pages >= 0 ? pages : 0;
 
     // Status validation
-    let status: 'read' | 'reading' | 'wishlist' = 'read';
-    if (item.status === 'reading' || item.status === 'wishlist' || item.status === 'read') {
+    let status: 'read' | 'reading' | 'wishlist' | 'fichamento' = 'read';
+    if (
+      item.status === 'reading' ||
+      item.status === 'wishlist' ||
+      item.status === 'fichamento' ||
+      item.status === 'read'
+    ) {
       status = item.status;
     }
 
     // Fichamento validation
-    let fichamento = undefined;
-    if (item.fichamento && typeof item.fichamento === 'object') {
+    let fichamento: FichamentoData | undefined = undefined;
+    if (item.fichamento && typeof item.fichamento === 'object' && !Array.isArray(item.fichamento)) {
       const items = Array.isArray(item.fichamento.items)
-        ? item.fichamento.items.map((fi: any) => ({
-            id: typeof fi.id === 'string' ? fi.id : String(Date.now() + Math.random()),
-            page: typeof fi.page === 'string' ? fi.page : '',
-            text: typeof fi.text === 'string' ? fi.text : '',
-            ...(typeof fi.sectionId === 'string' && fi.sectionId ? { sectionId: fi.sectionId } : {}),
-          }))
+        ? item.fichamento.items
+            .filter((fi: unknown): fi is Record<string, unknown> => Boolean(fi) && typeof fi === 'object' && !Array.isArray(fi))
+            .map((fi) => ({
+              id: typeof fi.id === 'string' && fi.id.trim() ? fi.id : crypto.randomUUID(),
+              page: typeof fi.page === 'string' ? fi.page : '',
+              text: typeof fi.text === 'string' ? fi.text : '',
+              ...(typeof fi.sectionId === 'string' && fi.sectionId ? { sectionId: fi.sectionId } : {}),
+            }))
         : [];
       const sections = Array.isArray(item.fichamento.sections)
         ? item.fichamento.sections
-            .filter((section: any) => section && typeof section.title === 'string' && section.title.trim() && typeof section.id === 'string')
+            .filter((section: any) => section && typeof section === 'object' && typeof section.title === 'string' && section.title.trim() && typeof section.id === 'string')
             .map((section: any) => ({
               id: section.id,
               title: section.title.trim(),
@@ -184,6 +191,13 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
       };
     }
 
+    const m = Number(item.monthId);
+    const validMonthId = Number.isFinite(m) && m >= 1 ? Math.floor(m) : 1;
+    const validYearBookId =
+      typeof item.yearBookId === 'number' && Number.isFinite(item.yearBookId) && item.yearBookId >= 1
+        ? item.yearBookId
+        : undefined;
+
     const validatedBook: Book = {
       id,
       title: item.title.trim(),
@@ -191,14 +205,14 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
       year: Number.isFinite(Number(item.year)) ? Number(item.year) : 0,
       pages: validPages,
       nationality: typeof item.nationality === 'string' ? item.nationality.trim() : 'Brasil',
-      continent: typeof item.continent === 'string' ? item.continent.trim() : 'América do Sul',
+      continent: (typeof item.continent === 'string' && item.continent.trim() ? item.continent.trim() : 'América do Sul') as ContinentType,
       format,
       language,
       rating: validRating,
       month,
-      monthId: Number(item.monthId) || 1,
+      monthId: validMonthId,
       readingYear,
-      yearBookId: typeof item.yearBookId === 'number' ? item.yearBookId : undefined,
+      yearBookId: validYearBookId,
       coverUrl: typeof item.coverUrl === 'string' ? item.coverUrl.trim() : undefined,
       coverFallback: typeof item.coverFallback === 'string' && item.coverFallback.startsWith('data:image/') ? item.coverFallback : undefined,
       genre: typeof item.genre === 'string' && item.genre.trim() ? item.genre.trim() : undefined,

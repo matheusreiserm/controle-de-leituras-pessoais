@@ -139,6 +139,12 @@ for (const [name, code, continent] of MORE_COUNTRIES) {
   COUNTRY_FLAG_MAP[name] ??= { flag: flagEmoji(code), code, continent };
 }
 
+const COUNTRY_ALIAS_BY_NORMALIZED: Record<string, string> = {
+  'eua': 'Estados Unidos',
+  'paises baixos': 'Holanda',
+  'tchequia': 'República Tcheca',
+};
+
 // Accent-free spelling → name in the list; the first spelling listed wins ("Suíça" over "Suiça").
 const COUNTRY_BY_NORMALIZED = new Map<string, string>();
 for (const name of Object.keys(COUNTRY_FLAG_MAP)) {
@@ -147,13 +153,22 @@ for (const name of Object.keys(COUNTRY_FLAG_MAP)) {
 }
 
 /**
- * One name per country, so spellings with and without accents count once ("Russia" and "Rússia",
- * "Suiça" and "Suíça"). Different names stay different ("Inglaterra", "Escócia"); unknown ones stay as typed.
+ * One name per country, so spellings with and without accents and common aliases count once
+ * ("Russia"/"Rússia", "Suiça"/"Suíça", "EUA"/"Estados Unidos", "Países Baixos"/"Holanda",
+ * "Tchequia"/"República Tcheca"). Different names stay different ("Inglaterra", "Escócia");
+ * unknown ones stay as typed.
  */
 export function canonicalCountry(countryName: string): string {
   const clean = (countryName || '').trim();
   if (!clean) return clean;
-  return COUNTRY_BY_NORMALIZED.get(normalizeString(clean)) ?? clean;
+  const norm = normalizeString(clean);
+  return COUNTRY_ALIAS_BY_NORMALIZED[norm] ?? COUNTRY_BY_NORMALIZED.get(norm) ?? clean;
+}
+
+export function isKnownCountry(countryName: string): boolean {
+  const norm = normalizeString(countryName || '');
+  if (!norm) return false;
+  return Boolean(COUNTRY_ALIAS_BY_NORMALIZED[norm]) || COUNTRY_BY_NORMALIZED.has(norm);
 }
 
 // Remove accents & lowercase for fuzzy match
@@ -166,7 +181,7 @@ export function normalizeString(str: string): string {
 }
 
 export const COUNTRY_NAMES_LIST = Object.keys(COUNTRY_FLAG_MAP).filter(
-  (c) => !['EUA', 'Suiça', 'Inglaterra', 'Países Baixos', 'Tchequia'].includes(c)
+  (c) => !['EUA', 'Suiça', 'Países Baixos', 'Tchequia'].includes(c)
 ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
 export function getCountryFlag(countryName: string): string {
@@ -269,13 +284,17 @@ export function calculateCountryStats(books: Book[]): CountryStat[] {
 
 export function calculateDashboardStats(books: Book[]): DashboardStats {
   const totalBooks = books.length;
-  const totalPages = books.reduce((acc, b) => acc + (b.pages || 0), 0);
+  const totalPages = books.reduce((acc, b) => acc + (b.pages > 0 ? b.pages : 0), 0);
   const authorsSet = new Set(books.map(b => b.author.trim()));
   const countriesSet = new Set(books.map(b => canonicalCountry(b.nationality)).filter(Boolean));
 
-  const averagePages = totalBooks > 0 ? Math.round(totalPages / totalBooks) : 0;
-  const averageRating = totalBooks > 0
-    ? Number((books.reduce((acc, b) => acc + (b.rating || 0), 0) / totalBooks).toFixed(1))
+  const booksWithPages = books.filter(b => b.pages > 0);
+  const averagePages = booksWithPages.length > 0
+    ? Math.round(booksWithPages.reduce((acc, b) => acc + b.pages, 0) / booksWithPages.length)
+    : 0;
+  const ratedBooks = books.filter(b => b.rating >= 1);
+  const averageRating = ratedBooks.length > 0
+    ? Number((ratedBooks.reduce((acc, b) => acc + b.rating, 0) / ratedBooks.length).toFixed(1))
     : 0;
 
   const byFormat: Record<string, number> = {};

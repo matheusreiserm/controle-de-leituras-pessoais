@@ -1,12 +1,31 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useId } from 'react';
 import { Book, MonthName } from '../types';
 import { MONTHS_LIST, canonicalCountry, compareDecades, getDecade } from '../utils/helpers';
 import { compareReadingOrder, monthReadingNumbers, overallReadingNumbers } from '../utils/readingOrder';
 import { BookCard } from './BookCard';
-import { Calendar, BookOpen, UserCheck, Layers, Filter, Globe, Clock, User, Search, X, ArrowUpDown } from 'lucide-react';
+import {
+  Calendar,
+  BookOpen,
+  UserCheck,
+  Layers,
+  Filter,
+  Globe,
+  Clock,
+  User,
+  Search,
+  X,
+  ArrowUpDown,
+} from 'lucide-react';
 
 // Reverse months list so recent months appear first (Dezembro -> Janeiro)
 const REVERSE_MONTHS_LIST = [...MONTHS_LIST].reverse();
+
+type JournalSortOrder = 'reading' | 'reverse' | 'pubYear' | 'title';
+
+function withCanonicalNationality(book: Book): Book {
+  const canonical = canonicalCountry(book.nationality);
+  return canonical === book.nationality ? book : { ...book, nationality: canonical };
+}
 
 interface MonthlyJournalViewProps {
   books: Book[];
@@ -30,6 +49,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
   onOpenCover,
   onOpenFichamento,
 }) => {
+  const filterId = useId();
   const [selectedMonth, setSelectedMonth] = useState<MonthName | 'Todos'>('Todos');
 
   // Filters specifically for "Todos" (All Years) view
@@ -37,7 +57,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
   const [selectedDecade, setSelectedDecade] = useState<string>('Todas');
   const [selectedAuthor, setSelectedAuthor] = useState<string>('Todos');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [sortOrder, setSortOrder] = useState<'reading' | 'reverse' | 'pubYear' | 'title'>('reading');
+  const [sortOrder, setSortOrder] = useState<JournalSortOrder>('reading');
 
   // Determine if we are in "Todos" (All Years or Multiple Years) mode
   const isAllYearsMode =
@@ -90,8 +110,10 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
 
   // Filtered books list for "Todos" mode
   const filteredAllBooks = useMemo(() => {
-    let result = books.filter((b) => {
-      if (selectedCountry !== 'Todos' && canonicalCountry(b.nationality) !== selectedCountry) return false;
+    const result = books.filter((b) => {
+      if (selectedCountry !== 'Todos' && canonicalCountry(b.nationality) !== selectedCountry) {
+        return false;
+      }
       if (selectedDecade !== 'Todas' && getDecade(b.year) !== selectedDecade) return false;
       if (selectedAuthor !== 'Todos' && b.author !== selectedAuthor) return false;
       if (searchQuery.trim()) {
@@ -129,33 +151,42 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
   };
 
   // Group books by month for Single Year mode
-  const booksByMonth: Record<string, Book[]> = {};
-  REVERSE_MONTHS_LIST.forEach((m) => {
-    booksByMonth[m] = [];
-  });
+  const booksByMonth = useMemo(() => {
+    const grouped: Record<string, Book[]> = {};
+    REVERSE_MONTHS_LIST.forEach((m) => {
+      grouped[m] = [];
+    });
 
-  books.forEach((b) => {
-    if (!booksByMonth[b.month]) {
-      booksByMonth[b.month] = [];
-    }
-    booksByMonth[b.month].push(b);
-  });
+    books.forEach((b) => {
+      if (!grouped[b.month]) {
+        grouped[b.month] = [];
+      }
+      grouped[b.month].push(b);
+    });
 
-  // Sort books within each month from most recent read to oldest read
-  Object.keys(booksByMonth).forEach((m) => {
-    booksByMonth[m].sort((a, b) => compareReadingOrder(b, a));
-  });
+    // Sort books within each month from most recent read to oldest read
+    Object.keys(grouped).forEach((m) => {
+      grouped[m].sort((a, b) => compareReadingOrder(b, a));
+    });
 
-  const displayMonths =
-    selectedMonth === 'Todos'
-      ? REVERSE_MONTHS_LIST.filter((m) => booksByMonth[m] && booksByMonth[m].length > 0)
-      : [selectedMonth];
+    return grouped;
+  }, [books]);
+
+  const displayMonths = useMemo(
+    () =>
+      selectedMonth === 'Todos'
+        ? REVERSE_MONTHS_LIST.filter((m) => (booksByMonth[m]?.length ?? 0) > 0)
+        : [selectedMonth],
+    [selectedMonth, booksByMonth]
+  );
 
   // Render "Todos" Mode (Single Box for All Books with Country, Decade, Author Filters)
   if (isAllYearsMode) {
     const totalPagesFiltered = filteredAllBooks.reduce((acc, b) => acc + (b.pages || 0), 0);
     const totalAuthorsFiltered = new Set(filteredAllBooks.map((b) => b.author)).size;
-    const totalCountriesFiltered = new Set(filteredAllBooks.map((b) => canonicalCountry(b.nationality))).size;
+    const totalCountriesFiltered = new Set(
+      filteredAllBooks.map((b) => canonicalCountry(b.nationality))
+    ).size;
 
     return (
       <div className="space-y-6">
@@ -183,7 +214,9 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
               <span>•</span>
               <span>{totalPagesFiltered.toLocaleString('pt-BR')} pág</span>
               <span>•</span>
-              <span>{totalAuthorsFiltered} {totalAuthorsFiltered === 1 ? 'autor' : 'autores'}</span>
+              <span>
+                {totalAuthorsFiltered} {totalAuthorsFiltered === 1 ? 'autor' : 'autores'}
+              </span>
               <span>•</span>
               <span>{totalCountriesFiltered} países</span>
             </div>
@@ -193,10 +226,14 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
             {/* Country Filter */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider">
+              <label
+                htmlFor={`${filterId}-country`}
+                className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider"
+              >
                 <Globe size={12} className="text-amber-500" /> País:
               </label>
               <select
+                id={`${filterId}-country`}
                 value={selectedCountry}
                 onChange={(e) => setSelectedCountry(e.target.value)}
                 className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200 font-medium focus:ring-2 focus:ring-amber-500 outline-none"
@@ -212,10 +249,14 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
 
             {/* Decade Filter */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider">
+              <label
+                htmlFor={`${filterId}-decade`}
+                className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider"
+              >
                 <Clock size={12} className="text-amber-500" /> Década / Época:
               </label>
               <select
+                id={`${filterId}-decade`}
                 value={selectedDecade}
                 onChange={(e) => setSelectedDecade(e.target.value)}
                 className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200 font-medium focus:ring-2 focus:ring-amber-500 outline-none"
@@ -231,10 +272,14 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
 
             {/* Author Filter */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider">
+              <label
+                htmlFor={`${filterId}-author`}
+                className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider"
+              >
                 <User size={12} className="text-amber-500" /> Autor:
               </label>
               <select
+                id={`${filterId}-author`}
                 value={selectedAuthor}
                 onChange={(e) => setSelectedAuthor(e.target.value)}
                 className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200 font-medium focus:ring-2 focus:ring-amber-500 outline-none"
@@ -250,11 +295,15 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
 
             {/* Search Input */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider">
+              <label
+                htmlFor={`${filterId}-search`}
+                className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider"
+              >
                 <Search size={12} className="text-amber-500" /> Buscar Livro/Autor:
               </label>
               <div className="relative">
                 <input
+                  id={`${filterId}-search`}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -263,8 +312,10 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                 />
                 {searchQuery && (
                   <button
+                    type="button"
+                    aria-label="Limpar busca"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                    className="absolute right-2 top-2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 cursor-pointer"
                   >
                     <X size={12} />
                   </button>
@@ -274,12 +325,16 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
 
             {/* Sort Order */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider">
+              <label
+                htmlFor={`${filterId}-sort`}
+                className="text-[11px] font-semibold text-stone-500 flex items-center gap-1 uppercase tracking-wider"
+              >
                 <ArrowUpDown size={12} className="text-amber-500" /> Ordenação:
               </label>
               <select
+                id={`${filterId}-sort`}
                 value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value as any)}
+                onChange={(e) => setSortOrder(e.target.value as JournalSortOrder)}
                 className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200 font-medium focus:ring-2 focus:ring-amber-500 outline-none"
               >
                 <option value="reading">Ordem de Leitura (#1 → #{books.length})</option>
@@ -297,6 +352,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                 Filtros ativos aplicados. Exibindo {filteredAllBooks.length} de {books.length} obras.
               </span>
               <button
+                type="button"
                 onClick={handleResetFilters}
                 className="px-2.5 py-1 bg-amber-500 text-on-accent rounded-lg text-xs font-bold hover:bg-amber-400 transition-colors flex items-center gap-1 cursor-pointer"
               >
@@ -317,6 +373,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
               Tente alterar os filtros de País, Década ou Autor para visualizar as obras do seu acervo.
             </p>
             <button
+              type="button"
               onClick={handleResetFilters}
               className="px-4 py-2 bg-amber-500 text-on-accent font-bold rounded-xl text-xs hover:bg-amber-400 transition-colors cursor-pointer"
             >
@@ -336,7 +393,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
               {filteredAllBooks.map((book) => (
                 <BookCard
                   key={book.id}
-                  book={book}
+                  book={withCanonicalNationality(book)}
                   displayNumber={readingNumbers.get(book.id)}
                   monthNumber={monthNumbers.get(book.id)}
                   showYearBadge={true}
@@ -372,6 +429,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
         {/* Month Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           <button
+            type="button"
             onClick={() => setSelectedMonth('Todos')}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
               selectedMonth === 'Todos'
@@ -388,6 +446,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
             return (
               <button
                 key={m}
+                type="button"
                 onClick={() => setSelectedMonth(m)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
                   isSelected
@@ -438,8 +497,12 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                   key={month}
                   className="bg-white dark:bg-stone-900 rounded-2xl p-8 border border-stone-200/80 dark:border-stone-800 text-center space-y-2"
                 >
-                  <p className="text-stone-400 text-sm font-medium">Nenhuma leitura registrada para {month}.</p>
-                  <p className="text-xs text-stone-500">Clique em "Adicionar Nova Leitura" para registrar obras neste mês.</p>
+                  <p className="text-stone-400 text-sm font-medium">
+                    Nenhuma leitura registrada para {month}.
+                  </p>
+                  <p className="text-xs text-stone-500">
+                    Clique em "Adicionar Nova Leitura" para registrar obras neste mês.
+                  </p>
                 </div>
               );
             }
@@ -460,7 +523,8 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                         {month}
                       </h2>
                       <p className="text-xs text-stone-500">
-                        {monthBooks.length} {monthBooks.length === 1 ? 'obra concluída' : 'obras concluídas'} no ano
+                        {monthBooks.length}{' '}
+                        {monthBooks.length === 1 ? 'obra concluída' : 'obras concluídas'} no ano
                       </p>
                     </div>
                   </div>
@@ -468,15 +532,18 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                   {/* Month Summary Bar */}
                   <div className="flex items-center gap-3 text-xs bg-stone-100 dark:bg-stone-800/60 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700/60 self-start sm:self-auto">
                     <span className="flex items-center gap-1 font-mono font-bold text-stone-700 dark:text-stone-300">
-                      <BookOpen size={13} className="text-amber-500" /> {monthBooks.length} {monthBooks.length === 1 ? 'livro' : 'livros'}
+                      <BookOpen size={13} className="text-amber-500" /> {monthBooks.length}{' '}
+                      {monthBooks.length === 1 ? 'livro' : 'livros'}
                     </span>
                     <span className="text-stone-300 dark:text-stone-700">•</span>
                     <span className="flex items-center gap-1 font-mono font-bold text-stone-700 dark:text-stone-300">
-                      <Layers size={13} className="text-indigo-500" /> {monthPages.toLocaleString('pt-BR')} pág
+                      <Layers size={13} className="text-indigo-500" />{' '}
+                      {monthPages.toLocaleString('pt-BR')} pág
                     </span>
                     <span className="text-stone-300 dark:text-stone-700">•</span>
                     <span className="flex items-center gap-1 font-mono font-bold text-stone-700 dark:text-stone-300">
-                      <UserCheck size={13} className="text-emerald-500" /> {monthAuthors} {monthAuthors === 1 ? 'autor' : 'autores'}
+                      <UserCheck size={13} className="text-emerald-500" /> {monthAuthors}{' '}
+                      {monthAuthors === 1 ? 'autor' : 'autores'}
                     </span>
                   </div>
                 </div>
@@ -486,7 +553,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                   {monthBooks.map((book) => (
                     <BookCard
                       key={book.id}
-                      book={book}
+                      book={withCanonicalNationality(book)}
                       displayNumber={readingNumbers.get(book.id) ?? book.yearBookId}
                       monthNumber={monthNumbers.get(book.id)}
                       showYearBadge={false}

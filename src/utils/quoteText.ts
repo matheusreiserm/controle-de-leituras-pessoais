@@ -38,16 +38,30 @@ const isText = (node: QuoteNode | undefined): node is QuoteSpan => node?.kind ==
 interface Token {
   text: string;      // literal text; for a run of "*", empty until the unmatched stars are put back
   stars: number;     // stars still unmatched in this run (0 for text)
+  origStars: number; // initial length of the "*" run
   canOpen: boolean;
   canClose: boolean;
   italic: boolean;
   bold: boolean;
 }
 
+function canMatchDelimiters(opener: Token, closer: Token): boolean {
+  if ((opener.canOpen && opener.canClose) || (closer.canOpen && closer.canClose)) {
+    if (
+      (opener.origStars + closer.origStars) % 3 === 0 &&
+      (opener.origStars % 3 !== 0 || closer.origStars % 3 !== 0)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Italic and bold of one line, by the Markdown rule for runs of "*": a run followed by a letter can
- * open, a run preceded by one can close, and each closer pairs with the nearest opener (two stars
- * for bold, one for italic). So "**um *rei***" and "*um **rei***" nest as expected.
+ * open, a run preceded by one can close, and each closer pairs with the nearest compatible opener
+ * (two stars for bold, one for italic). So "**um *rei***" and "*um **rei***" nest as expected, while
+ * an intrapalavra "*" inside "**texto com a*b no meio**" leaves the bold span intact.
  */
 function parseEmphasis(text: string): QuoteSpan[] {
   const guarded = text.replace(/\\\*/g, ESCAPED_STAR).replace(/\\_/g, ESCAPED_UNDERSCORE);
@@ -58,7 +72,7 @@ function parseEmphasis(text: string): QuoteSpan[] {
     const start = position;
     position += piece.length;
     if (piece[0] !== '*') {
-      tokens.push({ text: piece, stars: 0, canOpen: false, canClose: false, italic: false, bold: false });
+      tokens.push({ text: piece, stars: 0, origStars: 0, canOpen: false, canClose: false, italic: false, bold: false });
       continue;
     }
     const before = guarded[start - 1];
@@ -66,6 +80,7 @@ function parseEmphasis(text: string): QuoteSpan[] {
     tokens.push({
       text: '',
       stars: piece.length,
+      origStars: piece.length,
       canOpen: after !== undefined && !/\s/.test(after),
       canClose: before !== undefined && !/\s/.test(before),
       italic: false,
@@ -80,14 +95,21 @@ function parseEmphasis(text: string): QuoteSpan[] {
       while (token.stars > 0) {
         let found = -1;
         for (let stack = openers.length - 1; stack >= 0; stack--) {
-          if (tokens[openers[stack]].stars > 0) { found = stack; break; }
+          const candidate = tokens[openers[stack]];
+          if (candidate && candidate.stars > 0 && canMatchDelimiters(candidate, token)) {
+            found = stack;
+            break;
+          }
         }
         if (found < 0) break;
-        const opener = tokens[openers[found]];
+        const openerIndex = openers[found]!;
+        const opener = tokens[openerIndex]!;
         const used = opener.stars >= 2 && token.stars >= 2 ? 2 : 1;
-        for (let inner = openers[found] + 1; inner < index; inner++) {
-          if (used === 2) tokens[inner].bold = true;
-          else tokens[inner].italic = true;
+        for (let inner = openerIndex + 1; inner < index; inner++) {
+          const innerToken = tokens[inner];
+          if (!innerToken) continue;
+          if (used === 2) innerToken.bold = true;
+          else innerToken.italic = true;
         }
         opener.stars -= used;
         token.stars -= used;
@@ -135,7 +157,7 @@ export function parseQuote(text: string): QuoteNode[] {
     }
     // The line of a mark disappears: between two lines of text it stands for one line break.
     if (seenTextLine) {
-      if (pending.length) pending[0].join = '\n';
+      if (pending.length) pending[0]!.join = '\n';
       else out.push(span('\n'));
     }
     out.push(...pending, ...parseLine(line));
@@ -177,11 +199,12 @@ function wrapMarkers(text: string, italic: boolean, bold: boolean): string {
 }
 
 const escapeMarkers = (text: string) => text.replace(/\*/g, '\\*').replace(/_{3,}/g, (run) => `\\${run}`);
+const escapeMarkdown = (text: string) => text.replace(/\*/g, '\\*').replace(/_/g, '\\_');
 
 /** Markdown export: emphasis kept, page turns gone. */
 export function quoteToMarkdown(text: string): string {
   return parseQuote(text)
-    .map((node) => (node.kind === 'text' ? wrapMarkers(escapeMarkers(node.text), node.italic, node.bold) : node.join))
+    .map((node) => (node.kind === 'text' ? wrapMarkers(escapeMarkdown(node.text), node.italic, node.bold) : node.join))
     .join('');
 }
 
@@ -356,12 +379,75 @@ export interface MarkerEdit {
 const starsBefore = (value: string, index: number) => { let count = 0; while (index - count > 0 && value[index - count - 1] === '*') count++; return count; };
 const starsAfter = (value: string, index: number) => { let count = 0; while (value[index + count] === '*') count++; return count; };
 
+function isCoreWrapped(core: string, kind: 'italic' | 'bold'): boolean {
+  const inner = Math.min(starsAfter(core, 0), starsBefore(core, core.length));
+  const hasOuter = core.length > inner * 2 && (kind === 'bold' ? inner >= 2 : inner === 1 || inner >= 3);
+  if (!hasOuter) return false;
+  const spans = parseEmphasis(core);
+  return spans.length > 0 && spans.every((s) => (kind === 'bold' ? s.bold : s.italic));
+}
+
 /** Turns italic or bold on or off around the selection, keeping the selected words selected. */
 export function markerEdit(value: string, start: number, end: number, kind: 'italic' | 'bold'): MarkerEdit {
   const size = kind === 'bold' ? 2 : 1;
+  const selected = value.slice(start, end);
+
+  if (selected.includes('\n')) {
+    let from = start;
+    let to = end;
+    const beforeCount = starsBefore(value, start);
+    const afterCount = starsAfter(value, end);
+    if (beforeCount >= size && afterCount >= size) {
+      const beforeStart = start - beforeCount;
+      const afterEnd = end + afterCount;
+      const atOpenBoundary = beforeStart === 0 || /\s/.test(value[beforeStart - 1] ?? '');
+      const atCloseBoundary = afterEnd === value.length || /\s/.test(value[afterEnd] ?? '');
+      if (atOpenBoundary && atCloseBoundary) {
+        from = beforeStart;
+        to = afterEnd;
+      }
+    }
+
+    const block = value.slice(from, to);
+    const rawLines = block.split('\n');
+    const isEligibleLine = (line: string) => {
+      const clean = line.replace(/\r$/, '');
+      return Boolean(clean.trim()) && !BREAK_LINE.test(clean);
+    };
+    const eligibleLines = rawLines.filter(isEligibleLine);
+    if (eligibleLines.length === 0) {
+      return { from: start, to: end, insert: selected, selectStart: start, selectEnd: end };
+    }
+
+    const allActive = eligibleLines.every((line) => {
+      const [, , core] = line.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
+      return isCoreWrapped(core, kind);
+    });
+
+    const marker = '*'.repeat(size);
+    const transformed = rawLines
+      .map((line) => {
+        if (!isEligibleLine(line)) return line;
+        const [, lead, core, trail] = line.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
+        if (allActive) {
+          return `${lead}${core.slice(size, core.length - size)}${trail}`;
+        }
+        if (isCoreWrapped(core, kind)) {
+          return line;
+        }
+        return `${lead}${marker}${core}${marker}${trail}`;
+      })
+      .join('\n');
+
+    const leadLen = transformed.match(/^\s*/)?.[0].length ?? 0;
+    const trailLen = transformed.match(/\s*$/)?.[0].length ?? 0;
+    const selectStart = from + leadLen;
+    const selectEnd = Math.max(selectStart, from + transformed.length - trailLen);
+    return { from, to, insert: transformed, selectStart, selectEnd };
+  }
+
   const stars = Math.min(starsBefore(value, start), starsAfter(value, end));
   const active = kind === 'bold' ? stars >= 2 : stars === 1 || stars >= 3;
-  const selected = value.slice(start, end);
   if (active) {
     const from = start - size;
     return { from, to: end + size, insert: selected, selectStart: from, selectEnd: from + selected.length };
