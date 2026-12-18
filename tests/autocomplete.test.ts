@@ -3,15 +3,18 @@ import assert from 'node:assert/strict';
 import type { Book } from '../src/types';
 import {
   collectKnownAuthors,
+  collectKnownTranslators,
   filterAuthorSuggestions,
   filterCountrySuggestions,
+  filterTranslatorSuggestions,
   suggestClosestCountry,
 } from '../src/utils/autocomplete';
 
-const makeBook = (id: number, author: string, nationality: string): Book => ({
+const makeBook = (id: number, author: string, nationality: string, translator?: string): Book => ({
   id,
   title: `Livro ${id}`,
   author,
+  ...(translator !== undefined ? { translator } : {}),
   year: 2000,
   pages: 200,
   nationality,
@@ -86,6 +89,47 @@ test('filterAuthorSuggestions matches accent-insensitively, ranks exact/prefix/w
   assert.deepEqual(
     filterAuthorSuggestions(authors, 'ana').map((a) => a.name),
     ['Ana Maria Machado', 'Mariana Enriquez'],
+  );
+});
+
+test('collectKnownTranslators and filterTranslatorSuggestions deduplicate, rank, and match accent-insensitively', () => {
+  const books = [
+    makeBook(1, 'Fiódor Dostoiévski', 'Rússia', 'Paulo Bezerra'),
+    makeBook(2, 'Liev Tolstói', 'Rússia', 'Paulo Bezerra'),
+    makeBook(3, 'Anton Tchekhov', 'Rússia', 'Rubens Figueiredo'),
+    makeBook(4, 'Franz Kafka', 'República Tcheca', 'Modesto Carone'),
+    makeBook(5, 'Sándor Márai', 'Hungria', 'Paulo Schiller'),
+    makeBook(6, 'José Saramago', 'Portugal', '  '),
+    makeBook(7, 'Clarice Lispector', 'Brasil'),
+    makeBook(8, 'Autor X', 'Brasil', 'Inês Rosa'),
+    makeBook(9, 'Autor Y', 'Brasil', 'Ines Rosa'),
+  ];
+
+  const translators = collectKnownTranslators(books);
+  assert.deepEqual(
+    translators.map((t) => [t.name, t.bookCount]),
+    [
+      ['Inês Rosa', 2],
+      ['Paulo Bezerra', 2],
+      ['Modesto Carone', 1],
+      ['Paulo Schiller', 1],
+      ['Rubens Figueiredo', 1],
+    ],
+  );
+
+  assert.deepEqual(
+    filterTranslatorSuggestions(translators, '', 3).map((t) => t.name),
+    ['Inês Rosa', 'Paulo Bezerra', 'Modesto Carone'],
+  );
+
+  assert.deepEqual(
+    filterTranslatorSuggestions(translators, 'paulo').map((t) => t.name),
+    ['Paulo Bezerra', 'Paulo Schiller'],
+  );
+
+  assert.deepEqual(
+    filterTranslatorSuggestions(translators, 'ines').map((t) => t.name),
+    ['Inês Rosa'],
   );
 });
 

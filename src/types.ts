@@ -48,6 +48,7 @@ export interface Book {
   month: MonthName;        // Reading month
   title: string;           // Book title
   author: string;          // Author name
+  translator?: string;     // Optional translator name
   year: number;            // Publication year
   pages: number;           // Page count
   nationality: string;     // Country of author (e.g. "Rússia", "Argentina")

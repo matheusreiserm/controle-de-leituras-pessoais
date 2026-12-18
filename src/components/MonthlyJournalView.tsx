@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useId } from 'react';
 import { Book, MonthName } from '../types';
-import { MONTHS_LIST, canonicalCountry, compareDecades, getDecade } from '../utils/helpers';
+import { MONTHS_LIST, canonicalCountry, compareDecades, getDecade, normalizeString } from '../utils/helpers';
 import { compareReadingOrder, monthReadingNumbers, overallReadingNumbers } from '../utils/readingOrder';
 import { BookCard } from './BookCard';
 import {
@@ -117,10 +117,11 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
       if (selectedDecade !== 'Todas' && getDecade(b.year) !== selectedDecade) return false;
       if (selectedAuthor !== 'Todos' && b.author !== selectedAuthor) return false;
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchTitle = b.title.toLowerCase().includes(q);
-        const matchAuthor = b.author.toLowerCase().includes(q);
-        if (!matchTitle && !matchAuthor) return false;
+        const q = normalizeString(searchQuery);
+        const matchTitle = normalizeString(b.title).includes(q);
+        const matchAuthor = normalizeString(b.author).includes(q);
+        const matchTranslator = b.translator ? normalizeString(b.translator).includes(q) : false;
+        if (!matchTitle && !matchAuthor && !matchTranslator) return false;
       }
       return true;
     });
@@ -307,7 +308,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Digite título ou autor..."
+                  placeholder="Título, autor ou tradução..."
                   className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl pl-2.5 pr-7 py-1.5 text-xs text-stone-800 dark:text-stone-200 font-medium focus:ring-2 focus:ring-amber-500 outline-none"
                 />
                 {searchQuery && (

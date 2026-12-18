@@ -114,3 +114,14 @@ test('validateBackupPayload ignores null and non-object entries in fichamento.it
   assert.equal(restored.books?.[2].yearBookId, undefined);
 });
 
+test('validateBackupPayload preserves trimmed translator and omits blank translator', () => {
+  const raw = [
+    { ...INITIAL_BOOKS[0], id: 201, translator: '  Paulo Bezerra  ' },
+    { ...INITIAL_BOOKS[1], id: 202, translator: '   ' },
+  ];
+  const restored = validateBackupPayload(JSON.parse(JSON.stringify(raw)));
+  assert.equal(restored.isValid, true, restored.error);
+  assert.equal(restored.books?.[0].translator, 'Paulo Bezerra');
+  assert.equal(restored.books?.[1].translator, undefined);
+});
+

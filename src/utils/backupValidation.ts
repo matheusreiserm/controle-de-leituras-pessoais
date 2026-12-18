@@ -202,6 +202,7 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
       id,
       title: item.title.trim(),
       author: item.author.trim(),
+      translator: typeof item.translator === 'string' && item.translator.trim() ? item.translator.trim() : undefined,
       year: Number.isFinite(Number(item.year)) ? Number(item.year) : 0,
       pages: validPages,
       nationality: typeof item.nationality === 'string' ? item.nationality.trim() : 'Brasil',
