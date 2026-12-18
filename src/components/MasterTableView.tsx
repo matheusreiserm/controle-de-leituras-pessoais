@@ -73,6 +73,7 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           !normalizedQuery ||
           normalizeString(book.title).includes(normalizedQuery) ||
           normalizeString(book.author).includes(normalizedQuery) ||
+          normalizeString(book.translator || '').includes(normalizedQuery) ||
           normalizeString(canonicalNat).includes(normalizedQuery) ||
           normalizeString(book.nationality).includes(normalizedQuery) ||
           normalizeString(String(book.year)).includes(normalizedQuery);
@@ -152,13 +153,13 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           {/* Search Box */}
           <div className="relative flex-1">
             <label htmlFor={`${controlId}-search`} className="sr-only">
-              Buscar por título, autor, país ou ano
+              Buscar por título, autor, tradução, país ou ano
             </label>
             <Search size={16} className="absolute left-3 top-2.5 text-stone-400 pointer-events-none" />
             <input
               id={`${controlId}-search`}
               type="text"
-              placeholder="Buscar por título, autor, país ou ano..."
+              placeholder="Buscar por título, autor, tradução, país ou ano..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-amber-500"
@@ -391,7 +392,12 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
 
                     {/* Author */}
                     <td className="py-2.5 px-3 text-stone-700 dark:text-stone-300">
-                      {book.author}
+                      <div>{book.author}</div>
+                      {book.translator && (
+                        <div className="text-[11px] text-stone-500 dark:text-stone-400 italic">
+                          Trad. {book.translator}
+                        </div>
+                      )}
                     </td>
 
                     {/* Year */}

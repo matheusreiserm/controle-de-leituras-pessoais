@@ -32,3 +32,11 @@ test('a restore identical to the library reports nothing to change', () => {
   assert.equal(summary.unchanged, 3);
   assert.deepEqual(summary.fields, []);
 });
+
+test('summarizeRestore labels translator changes as tradução', () => {
+  const current = [INITIAL_BOOKS[0]];
+  const incoming = [{ ...INITIAL_BOOKS[0], translator: 'Rubens Figueiredo' }];
+  const summary = summarizeRestore(current, incoming);
+  assert.equal(summary.changed, 1);
+  assert.deepEqual(Object.fromEntries(summary.fields), { tradução: 1 });
+});

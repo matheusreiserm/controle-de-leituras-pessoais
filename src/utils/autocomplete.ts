@@ -151,6 +151,84 @@ export function filterAuthorSuggestions(
   return ranked.slice(0, maxItems).map((entry) => entry.author);
 }
 
+export interface TranslatorSuggestion {
+  name: string;
+  bookCount: number;
+}
+
+export function collectKnownTranslators(books: Book[]): TranslatorSuggestion[] {
+  const groups = new Map<
+    string,
+    {
+      bookCount: number;
+      spellings: Map<string, number>;
+    }
+  >();
+
+  for (const book of books) {
+    const rawName = (book.translator || '').trim();
+    const key = normalizeString(rawName);
+    if (!key) continue;
+
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        bookCount: 0,
+        spellings: new Map<string, number>(),
+      };
+      groups.set(key, group);
+    }
+
+    group.bookCount += 1;
+    group.spellings.set(rawName, (group.spellings.get(rawName) ?? 0) + 1);
+  }
+
+  const result: TranslatorSuggestion[] = [];
+  for (const group of groups.values()) {
+    const name = pickCanonicalSpelling(group.spellings);
+    if (!name) continue;
+    result.push({
+      name,
+      bookCount: group.bookCount,
+    });
+  }
+
+  return result.sort((a, b) => b.bookCount - a.bookCount || a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+export function filterTranslatorSuggestions(
+  translators: TranslatorSuggestion[],
+  query: string,
+  limit = 8,
+): TranslatorSuggestion[] {
+  const maxItems = Math.max(0, limit);
+  if (maxItems === 0) return [];
+
+  const normQuery = normalizeString(query || '');
+  if (!normQuery) {
+    return [...translators]
+      .sort((a, b) => b.bookCount - a.bookCount || a.name.localeCompare(b.name, 'pt-BR'))
+      .slice(0, maxItems);
+  }
+
+  const ranked: { translator: TranslatorSuggestion; rank: number }[] = [];
+  for (const translator of translators) {
+    const rank = matchRank(normalizeString(translator.name), normQuery);
+    if (rank < Infinity) {
+      ranked.push({ translator, rank });
+    }
+  }
+
+  ranked.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.translator.bookCount - a.translator.bookCount ||
+      a.translator.name.localeCompare(b.translator.name, 'pt-BR'),
+  );
+
+  return ranked.slice(0, maxItems).map((entry) => entry.translator);
+}
+
 function collectCandidateCountries(extraCountries: string[]): string[] {
   const candidates: string[] = [...COUNTRY_NAMES_LIST];
   const seen = new Set<string>(COUNTRY_NAMES_LIST.map(normalizeString));

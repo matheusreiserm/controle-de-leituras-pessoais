@@ -3,6 +3,7 @@ import { CoverInput } from './CoverInput';
 import { CoverImage } from './CoverImage';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
+import { TranslatorField } from './TranslatorField';
 import { Book, FormatType, LanguageType, MonthName } from '../types';
 import {
   MONTHS_LIST,
@@ -78,6 +79,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   // Add Reading Form state
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [translator, setTranslator] = useState('');
   const [pubYear, setPubYear] = useState<number>(0);
   const [pages, setPages] = useState<number>(0);
   const [nationality, setNationality] = useState('Brasil');
@@ -136,6 +138,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const handleOpenAdd = () => {
     setTitle('');
     setAuthor('');
+    setTranslator('');
     setPubYear(0);
     setPages(0);
     setNationality('Brasil');
@@ -175,6 +178,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
       const error = await onAddReading({
         title: title.trim(),
         author: author.trim(),
+        translator: translator.trim() || undefined,
         year: Number(pubYear) || 0,
         pages: Number(pages) || 0,
         nationality: canonical,
@@ -354,6 +358,14 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                       <p className="text-xs font-medium text-stone-600 dark:text-stone-400 mt-0.5 line-clamp-1">
                         {book.author}
                       </p>
+                      {book.translator && (
+                        <p
+                          className="text-[11px] italic text-stone-500 dark:text-stone-400/90 line-clamp-1"
+                          title={`Tradução: ${book.translator}`}
+                        >
+                          Trad. {book.translator}
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-1.5 my-1">
@@ -553,6 +565,16 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
               )}
             </div>
           </div>
+
+          <TranslatorField
+            id={`${baseId}-translator`}
+            value={translator}
+            onChange={setTranslator}
+            books={books}
+            resetKey={isAddModalOpen}
+            inputClassName="!bg-stone-950 !border-stone-800 !text-xs !text-stone-100 !placeholder-stone-600"
+            labelClassName="text-stone-300"
+          />
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="space-y-1">

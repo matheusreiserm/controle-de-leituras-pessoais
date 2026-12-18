@@ -153,6 +153,11 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                     {book.title}
                   </h2>
                   <p className="text-sm font-medium text-stone-400 mt-1">{book.author}</p>
+                  {book.translator && (
+                    <p className="text-xs italic text-stone-400 mt-0.5">
+                      Tradução: <span className="not-italic text-stone-300 font-medium">{book.translator}</span>
+                    </p>
+                  )}
 
                   {book.rating > 0 && (
                     <div className="mt-3 flex items-center gap-2">

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useId, useMemo } from 'react';
 import { CoverInput } from './CoverInput';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
+import { TranslatorField } from './TranslatorField';
 import { Book, FormatType, LanguageType, MonthName } from '../types';
 import {
   MONTHS_LIST,
@@ -48,6 +49,7 @@ export const BookModal: React.FC<BookModalProps> = ({
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [translator, setTranslator] = useState('');
   const [readingYear, setReadingYear] = useState<number>(getCurrentYear());
   const [year, setYear] = useState<number>(0);
   const [pages, setPages] = useState<number>(0);
@@ -70,6 +72,7 @@ export const BookModal: React.FC<BookModalProps> = ({
       setReadingYear(initialData.readingYear || getCurrentYear());
       setTitle(initialData.title);
       setAuthor(initialData.author);
+      setTranslator(initialData.translator || '');
       setYear(initialData.year);
       setPages(initialData.pages);
       setMonth(initialData.month || getCurrentMonthName());
@@ -89,6 +92,7 @@ export const BookModal: React.FC<BookModalProps> = ({
       setReadingYear(getCurrentYear());
       setTitle('');
       setAuthor('');
+      setTranslator('');
       setYear(0);
       setPages(0);
       setMonth(getCurrentMonthName());
@@ -177,6 +181,7 @@ export const BookModal: React.FC<BookModalProps> = ({
         readingYear: Number(readingYear) || getCurrentYear(),
         title: title.trim(),
         author: author.trim(),
+        translator: translator.trim() || undefined,
         year: Number(year) || 0,
         pages: Number(pages) || 0,
         month,
@@ -287,6 +292,14 @@ export const BookModal: React.FC<BookModalProps> = ({
             />
           </div>
         </div>
+
+        <TranslatorField
+          id={`${formId}-translator`}
+          value={translator}
+          onChange={setTranslator}
+          books={allBooks}
+          resetKey={`${isOpen}-${initialData?.id ?? 'new'}`}
+        />
 
         {/* Reading Year, Month, Publication Year, Pages */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

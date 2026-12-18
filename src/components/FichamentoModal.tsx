@@ -37,6 +37,7 @@ function getDefaultReference(b: Book): string {
   const authorUpper = b.author ? b.author.trim().toUpperCase() : 'AUTOR';
   const title = (b.title || '').trim();
   const parts = [`${authorUpper}.`, `${title}.`];
+  if (b.translator?.trim()) parts.push(`Trad. ${b.translator.trim()}.`);
   if (b.year > 0) parts.push(`${b.year}.`);
   if (b.pages > 0) parts.push(`(${b.pages} pág.)`);
   return parts.join(' ');

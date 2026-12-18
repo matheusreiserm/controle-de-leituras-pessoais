@@ -379,5 +379,23 @@ test('groupFichamentosByAuthor groups integrated and standalone fichamentos, sup
       ['Susan Sontag', 1],
     ],
   );
+
+  // Search matches book translator accent-insensitively
+  const withTranslator = [
+    ...books,
+    buildBook({
+      id: 6,
+      title: 'Crime e Castigo',
+      author: 'Fiódor Dostoiévski',
+      translator: 'Paulo Bezerra',
+      nationality: 'Rússia',
+      status: 'read',
+      fichamento: { items: [{ id: 'd1', page: '50', text: 'Raskólnikov.' }] },
+    }),
+  ];
+  assert.deepEqual(
+    groupFichamentosByAuthor(withTranslator, { search: 'paulo bezerra' }).map((g) => g.books.map((b) => b.title)),
+    [['Crime e Castigo']],
+  );
 });
 

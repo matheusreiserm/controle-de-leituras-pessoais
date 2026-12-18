@@ -23,6 +23,7 @@ export interface AutocompleteInputProps {
   emptyMessage?: string;
   ariaLabel?: string;
   autoComplete?: string;
+  autoFocus?: boolean;
 }
 
 export const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
@@ -40,11 +41,19 @@ export const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   emptyMessage,
   ariaLabel,
   autoComplete = 'off',
+  autoFocus = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const listboxId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
+
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus();
+    }
+  }, [autoFocus]);
 
   const hasEmptyState = Boolean(emptyMessage && value.trim().length > 0);
   const showDropdown = isOpen && (options.length > 0 || hasEmptyState);
@@ -132,6 +141,7 @@ export const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
         </div>
       )}
       <input
+        ref={inputRef}
         id={id}
         type="text"
         role="combobox"

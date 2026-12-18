@@ -3,7 +3,7 @@ import React from 'react';
 import { Book } from '../types';
 import { StarRating } from './StarRating';
 import { CountryFlag } from './CountryFlag';
-import { getCoverGradient, getContinentColors } from '../utils/helpers';
+import { canonicalCountry, getCoverGradient, getContinentColors } from '../utils/helpers';
 import { BookOpen, Calendar, Edit3, Trash2, Globe, FileText, Smartphone, HardDrive, Headphones, Maximize2 } from 'lucide-react';
 
 interface BookCardProps {
@@ -117,6 +117,14 @@ export const BookCard: React.FC<BookCardProps> = ({
             <p className="text-xs font-medium text-stone-600 dark:text-stone-400 mt-0.5 line-clamp-1">
               {book.author}
             </p>
+            {book.translator && (
+              <p
+                className="text-[11px] italic text-stone-500 dark:text-stone-400/90 line-clamp-1"
+                title={`Tradução: ${book.translator}`}
+              >
+                Trad. {book.translator}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5 my-1">
@@ -126,8 +134,8 @@ export const BookCard: React.FC<BookCardProps> = ({
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-600 dark:text-stone-400">
               <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 border border-stone-200/50 dark:border-stone-700/50">
-                <CountryFlag country={book.nationality} size="xs" />
-                <span className="font-medium">{book.nationality}</span>
+                <CountryFlag country={canonicalCountry(book.nationality)} size="xs" />
+                <span className="font-medium">{canonicalCountry(book.nationality)}</span>
               </span>
 
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 border border-stone-200/50 dark:border-stone-700/50">

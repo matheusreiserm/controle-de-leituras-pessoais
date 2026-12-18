@@ -18,6 +18,7 @@ import { currentYear } from '../utils/readingOrder';
 import { quoteToPlainText } from '../utils/quoteText';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
+import { TranslatorField } from './TranslatorField';
 import { CoverImage } from './CoverImage';
 import { CoverInput } from './CoverInput';
 import { CountryFlag } from './CountryFlag';
@@ -114,6 +115,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   const [editingBook, setEditingBook] = useState<Book | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [translator, setTranslator] = useState('');
   const [nationality, setNationality] = useState('Brasil');
   const [nationalityDirty, setNationalityDirty] = useState(false);
   const [pubYear, setPubYear] = useState<number>(0);
@@ -129,6 +131,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   const headingId = `${formId}-heading`;
   const titleId = `${formId}-title`;
   const authorId = `${formId}-author`;
+  const translatorId = `${formId}-translator`;
   const nationalityId = `${formId}-nationality`;
   const yearId = `${formId}-year`;
   const pagesId = `${formId}-pages`;
@@ -219,6 +222,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setEditingBook(null);
     setTitle('');
     setAuthor(prefillAuthor ?? '');
+    setTranslator('');
     setNationality(prefillNationality ? canonicalCountry(prefillNationality) : 'Brasil');
     setNationalityDirty(false);
     setPubYear(0);
@@ -235,6 +239,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setEditingBook(book);
     setTitle(book.title);
     setAuthor(book.author);
+    setTranslator(book.translator || '');
     setNationality(book.nationality || 'Brasil');
     setNationalityDirty(false);
     setPubYear(book.year > 0 ? book.year : 0);
@@ -272,6 +277,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     const trimmedCover = coverUrl.trim();
     const cleanYear = Math.max(0, Number(pubYear) || 0);
     const cleanPages = Math.max(0, Number(pages) || 0);
+    const cleanTranslator = translator.trim() || undefined;
 
     setSaving(true);
     setFormError('');
@@ -282,6 +288,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
           ...editingBook,
           title: title.trim(),
           author: author.trim(),
+          translator: cleanTranslator,
           nationality: finalNationality,
           continent,
           year: cleanYear,
@@ -302,6 +309,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
         const draft: Omit<Book, 'id' | 'monthId'> = {
           title: title.trim(),
           author: author.trim(),
+          translator: cleanTranslator,
           year: cleanYear,
           pages: cleanPages,
           nationality: finalNationality,
@@ -739,6 +747,12 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
                                 </span>
                               </div>
 
+                              {book.translator && (
+                                <p className="text-[11px] italic text-stone-500 dark:text-stone-400/90 -mt-1">
+                                  Trad. {book.translator}
+                                </p>
+                              )}
+
                               {/* Metadata badges */}
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500 dark:text-stone-400">
                                 {book.year > 0 && (
@@ -973,6 +987,14 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
               )}
             </div>
           </div>
+
+          <TranslatorField
+            id={translatorId}
+            value={translator}
+            onChange={setTranslator}
+            books={books}
+            resetKey={`${isFormOpen}-${editingBook?.id ?? 'new'}`}
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <div>

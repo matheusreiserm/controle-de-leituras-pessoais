@@ -4,6 +4,7 @@ import type { Book } from '../types';
 const FIELD_LABELS: Record<string, string> = {
   title: 'título',
   author: 'autor',
+  translator: 'tradução',
   year: 'ano de publicação',
   pages: 'páginas',
   nationality: 'nacionalidade',
