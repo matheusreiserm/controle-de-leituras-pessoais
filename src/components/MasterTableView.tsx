@@ -13,6 +13,7 @@ import {
   Plus,
   FileText,
   Image,
+  MessageSquareText,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -74,6 +75,7 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           normalizeString(book.title).includes(normalizedQuery) ||
           normalizeString(book.author).includes(normalizedQuery) ||
           normalizeString(book.translator || '').includes(normalizedQuery) ||
+          normalizeString(book.notes || '').includes(normalizedQuery) ||
           normalizeString(canonicalNat).includes(normalizedQuery) ||
           normalizeString(book.nationality).includes(normalizedQuery) ||
           normalizeString(String(book.year)).includes(normalizedQuery);
@@ -153,13 +155,13 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
           {/* Search Box */}
           <div className="relative flex-1">
             <label htmlFor={`${controlId}-search`} className="sr-only">
-              Buscar por título, autor, tradução, país ou ano
+              Buscar por título, autor, tradução, comentário, país ou ano
             </label>
             <Search size={16} className="absolute left-3 top-2.5 text-stone-400 pointer-events-none" />
             <input
               id={`${controlId}-search`}
               type="text"
-              placeholder="Buscar por título, autor, tradução, país ou ano..."
+              placeholder="Buscar por título, autor, tradução, comentário, país ou ano..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-amber-500"
@@ -440,14 +442,28 @@ export const MasterTableView: React.FC<MasterTableViewProps> = ({
                     {/* Actions */}
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        {book.notes?.trim() && onOpenCover && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenCover(book)}
+                            className="p-1 rounded text-amber-500/85 hover:text-amber-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+                            title={book.notes.trim()}
+                            aria-label="Ver comentário"
+                          >
+                            <MessageSquareText size={14} />
+                          </button>
+                        )}
                         {onOpenCover && (
                           <button
                             type="button"
                             onClick={() => onOpenCover(book)}
-                            className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
-                            title="Ver capa destacada"
+                            className="p-1 rounded text-stone-500 hover:text-amber-600 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors relative cursor-pointer"
+                            title={book.secondCoverUrl?.trim() ? 'Ver capas destacadas (2 capas)' : 'Ver capa destacada'}
                           >
                             <Image size={14} />
+                            {book.secondCoverUrl?.trim() && (
+                              <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                            )}
                           </button>
                         )}
                         {onOpenFichamento && (

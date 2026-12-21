@@ -114,8 +114,12 @@ const documentBytes = (data: unknown) => new TextEncoder().encode(JSON.stringify
 
 export function prepareBookForWrite(book: Book): Record<string, any> {
   let clean = sanitizeBookForFirestore(book);
-  // Leave room for Firestore field/path overhead within its 1 MiB document limit. The embedded copy of a
-  // Drive cover is only a fallback, so it gives way before the book is refused.
+  // Leave room for Firestore field/path overhead within its 1 MiB document limit. The embedded copies of
+  // Drive covers are only fallbacks, so they give way before the book is refused.
+  if (documentBytes(clean) > MAX_DOCUMENT_BYTES && clean.secondCoverFallback) {
+    const { secondCoverFallback: _secondFallback, ...rest } = clean;
+    clean = rest;
+  }
   if (documentBytes(clean) > MAX_DOCUMENT_BYTES && clean.coverFallback) {
     const { coverFallback: _fallback, ...rest } = clean;
     clean = rest;
@@ -290,6 +294,9 @@ export async function saveFichamento(
       };
       if (book.coverFallback && !prepared.coverFallback) {
         updates.coverFallback = deleteField();
+      }
+      if (book.secondCoverFallback && !prepared.secondCoverFallback) {
+        updates.secondCoverFallback = deleteField();
       }
       transaction.update(ref, updates);
       return result;

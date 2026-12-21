@@ -1,10 +1,10 @@
 import { CoverImage } from './CoverImage';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Book } from '../types';
 import { StarRating } from './StarRating';
 import { CountryFlag } from './CountryFlag';
 import { canonicalCountry, getCoverGradient, getContinentColors } from '../utils/helpers';
-import { BookOpen, Calendar, Edit3, Trash2, Globe, FileText, Smartphone, HardDrive, Headphones, Maximize2 } from 'lucide-react';
+import { BookOpen, Calendar, Edit3, Trash2, Globe, FileText, Smartphone, HardDrive, Headphones, Maximize2, MessageSquareText } from 'lucide-react';
 
 interface BookCardProps {
   book: Book;
@@ -27,6 +27,13 @@ export const BookCard: React.FC<BookCardProps> = ({
   onOpenCover,
   onOpenFichamento,
 }) => {
+  const [showSecondCover, setShowSecondCover] = useState(false);
+  useEffect(() => {
+    setShowSecondCover(false);
+  }, [book.id]);
+
+  const hasSecondCover = Boolean(book.secondCoverUrl?.trim());
+  const showingSecond = hasSecondCover && showSecondCover;
   const coverBg = getCoverGradient(book.id, book.title);
   const numberToShow = displayNumber !== undefined ? displayNumber : (book.yearBookId || book.id);
   const fichamentoCount = book.fichamento?.items?.filter(i => i.text.trim() || i.page.trim()).length || 0;
@@ -83,9 +90,9 @@ export const BookCard: React.FC<BookCardProps> = ({
           title="Clique para ver a capa destacada em primeiro plano e acessar o fichamento"
         >
           <CoverImage
-            src={book.coverUrl}
-            fallbackSrc={book.coverFallback}
-            alt={book.title}
+            src={showingSecond ? book.secondCoverUrl : book.coverUrl}
+            fallbackSrc={showingSecond ? book.secondCoverFallback : book.coverFallback}
+            alt={showingSecond ? `${book.title} (segunda capa)` : book.title}
             className="block w-full h-auto"
             fallback={
               <div className={`w-full h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}>
@@ -101,9 +108,24 @@ export const BookCard: React.FC<BookCardProps> = ({
           />
 
           {/* Hover Overlay Hint */}
-          <div className="absolute inset-0 bg-stone-950/50 opacity-0 group-hover/cover:opacity-100 transition-opacity flex items-center justify-center text-amber-300">
+          <div className="pointer-events-none absolute inset-0 bg-stone-950/50 opacity-0 group-hover/cover:opacity-100 transition-opacity flex items-center justify-center text-amber-300">
             <Maximize2 size={16} className="drop-shadow-md" />
           </div>
+
+          {hasSecondCover && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowSecondCover((prev) => !prev);
+              }}
+              title={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
+              aria-label={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
+              className="absolute bottom-1 right-1 z-10 px-1.5 py-0.5 rounded bg-stone-950/85 hover:bg-amber-500 text-amber-300 hover:text-on-accent border border-amber-500/40 text-[9px] font-mono font-bold leading-none shadow-sm transition-colors cursor-pointer"
+            >
+              {showingSecond ? '2/2' : '1/2'}
+            </button>
+          )}
         </div>
 
         {/* Info */}
@@ -170,6 +192,17 @@ export const BookCard: React.FC<BookCardProps> = ({
           <Globe size={10} /> {book.continent}
         </span>
         <div className="flex items-center gap-1.5">
+          {book.notes?.trim() && (
+            <button
+              type="button"
+              onClick={() => (onOpenCover ?? onEdit)?.(book)}
+              className="p-1.5 rounded-lg text-amber-500/85 hover:text-amber-400 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+              title={book.notes.trim()}
+              aria-label="Ver comentário da leitura"
+            >
+              <MessageSquareText size={13} />
+            </button>
+          )}
           {onOpenFichamento && (
             <button
               onClick={() => onOpenFichamento(book)}

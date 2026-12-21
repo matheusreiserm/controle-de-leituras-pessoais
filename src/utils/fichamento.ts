@@ -65,6 +65,7 @@ function bookMatchesFichamentoSearch(book: Book, normSearch: string): boolean {
   if (normalizeString(book.author || '').includes(normSearch)) return true;
   if (normalizeString(book.title || '').includes(normSearch)) return true;
   if (book.translator && normalizeString(book.translator).includes(normSearch)) return true;
+  if (book.notes && normalizeString(book.notes).includes(normSearch)) return true;
   const fichamento = book.fichamento;
   if (!fichamento) return false;
   if (fichamento.reference && normalizeString(fichamento.reference).includes(normSearch)) return true;

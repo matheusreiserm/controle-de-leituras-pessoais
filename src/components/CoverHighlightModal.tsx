@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { CoverImage } from './CoverImage';
 import { Modal } from './Modal';
 import { Book } from '../types';
@@ -14,6 +14,7 @@ import {
   Smartphone,
   HardDrive,
   Headphones,
+  MessageSquareText,
 } from 'lucide-react';
 
 interface CoverHighlightModalProps {
@@ -32,6 +33,12 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
   onEditBook,
 }) => {
   const headingId = useId();
+  const [activeCover, setActiveCover] = useState<1 | 2>(1);
+
+  useEffect(() => {
+    if (!book) return;
+    setActiveCover(!book.coverUrl?.trim() && book.secondCoverUrl?.trim() ? 2 : 1);
+  }, [book?.id, isOpen]);
 
   const getFormatIcon = (format: string) => {
     switch (format) {
@@ -63,6 +70,8 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
           const fichamentoCount =
             book.fichamento?.items?.filter((i) => i.text.trim() || i.page.trim()).length || 0;
           const displayCountry = canonicalCountry(book.nationality);
+          const hasSecondCover = Boolean(book.secondCoverUrl?.trim());
+          const showingSecond = hasSecondCover && activeCover === 2;
 
           return (
             <>
@@ -81,9 +90,9 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
               <div className="md:w-72 bg-stone-950/90 p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-800 shrink-0">
                 <div className="relative group w-56 max-w-full rounded-lg overflow-hidden shadow-2xl border border-stone-700/60 transition-transform duration-300 hover:scale-105">
                   <CoverImage
-                    src={book.coverUrl}
-                    fallbackSrc={book.coverFallback}
-                    alt={book.title}
+                    src={showingSecond ? book.secondCoverUrl : book.coverUrl}
+                    fallbackSrc={showingSecond ? book.secondCoverFallback : book.coverFallback}
+                    alt={showingSecond ? `${book.title} (segunda capa)` : book.title}
                     className="block w-full h-auto"
                     fallback={
                       <div
@@ -100,6 +109,39 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                     }
                   />
                 </div>
+
+                {hasSecondCover && (
+                  <div
+                    role="group"
+                    aria-label="Alternar capa do livro"
+                    className="mt-3 inline-flex items-center gap-1 rounded-xl bg-stone-900/90 border border-stone-800 p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={!showingSecond}
+                      onClick={() => setActiveCover(1)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        !showingSecond
+                          ? 'bg-amber-500 text-on-accent shadow-xs'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Capa 1
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showingSecond}
+                      onClick={() => setActiveCover(2)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        showingSecond
+                          ? 'bg-amber-500 text-on-accent shadow-xs'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Capa 2
+                    </button>
+                  </div>
+                )}
 
                 {/* Diminutive Fichamento Button under Cover */}
                 <div className="mt-4 flex items-center gap-2">
@@ -221,9 +263,15 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                 </div>
 
                 {/* Notes if present */}
-                {book.notes && (
-                  <div className="p-3 rounded-lg bg-stone-950/40 border border-stone-800/60 text-xs italic text-stone-300">
-                    "{book.notes}"
+                {book.notes?.trim() && (
+                  <div className="p-3 rounded-xl bg-stone-950/60 border border-stone-800/80 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-amber-400">
+                      <MessageSquareText size={12} />
+                      <span>Comentário</span>
+                    </div>
+                    <p className="text-xs text-stone-200 leading-relaxed whitespace-pre-wrap break-words">
+                      {book.notes.trim()}
+                    </p>
                   </div>
                 )}
 

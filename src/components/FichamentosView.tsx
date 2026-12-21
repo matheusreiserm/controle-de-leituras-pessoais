@@ -18,7 +18,7 @@ import { currentYear } from '../utils/readingOrder';
 import { quoteToPlainText } from '../utils/quoteText';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
-import { TranslatorField } from './TranslatorField';
+import { OptionalBookDetails } from './OptionalBookDetails';
 import { CoverImage } from './CoverImage';
 import { CoverInput } from './CoverInput';
 import { CountryFlag } from './CountryFlag';
@@ -34,6 +34,7 @@ import {
   FileText,
   ListTree,
   Maximize2,
+  MessageSquareText,
   Plus,
   Quote,
   Save,
@@ -116,6 +117,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [translator, setTranslator] = useState('');
+  const [notes, setNotes] = useState('');
   const [nationality, setNationality] = useState('Brasil');
   const [nationalityDirty, setNationalityDirty] = useState(false);
   const [pubYear, setPubYear] = useState<number>(0);
@@ -124,14 +126,26 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   const [coverUrl, setCoverUrl] = useState('');
   const [coverFallback, setCoverFallback] = useState<string | undefined>(undefined);
   const [coverPending, setCoverPending] = useState(false);
+  const [secondCoverUrl, setSecondCoverUrl] = useState('');
+  const [secondCoverFallback, setSecondCoverFallback] = useState<string | undefined>(undefined);
+  const [secondCoverPending, setSecondCoverPending] = useState(false);
+  const [flippedCovers, setFlippedCovers] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const toggleFlippedCover = (bookId: number) => {
+    setFlippedCovers((prev) => {
+      const next = new Set(prev);
+      if (next.has(bookId)) next.delete(bookId);
+      else next.add(bookId);
+      return next;
+    });
+  };
 
   const formId = useId();
   const headingId = `${formId}-heading`;
   const titleId = `${formId}-title`;
   const authorId = `${formId}-author`;
-  const translatorId = `${formId}-translator`;
   const nationalityId = `${formId}-nationality`;
   const yearId = `${formId}-year`;
   const pagesId = `${formId}-pages`;
@@ -223,6 +237,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setTitle('');
     setAuthor(prefillAuthor ?? '');
     setTranslator('');
+    setNotes('');
     setNationality(prefillNationality ? canonicalCountry(prefillNationality) : 'Brasil');
     setNationalityDirty(false);
     setPubYear(0);
@@ -231,6 +246,9 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setCoverUrl('');
     setCoverFallback(undefined);
     setCoverPending(false);
+    setSecondCoverUrl('');
+    setSecondCoverFallback(undefined);
+    setSecondCoverPending(false);
     setFormError('');
     setIsFormOpen(true);
   };
@@ -240,6 +258,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setTitle(book.title);
     setAuthor(book.author);
     setTranslator(book.translator || '');
+    setNotes(book.notes || '');
     setNationality(book.nationality || 'Brasil');
     setNationalityDirty(false);
     setPubYear(book.year > 0 ? book.year : 0);
@@ -248,6 +267,9 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setCoverUrl(book.coverUrl || '');
     setCoverFallback(book.coverFallback);
     setCoverPending(false);
+    setSecondCoverUrl(book.secondCoverUrl || '');
+    setSecondCoverFallback(book.secondCoverFallback);
+    setSecondCoverPending(false);
     setFormError('');
     setIsFormOpen(true);
   };
@@ -270,14 +292,16 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
 
   const handleFormSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!title.trim() || !author.trim() || saving || coverPending) return;
+    if (!title.trim() || !author.trim() || saving || coverPending || secondCoverPending) return;
 
     const finalNationality = canonicalCountry(nationality) || 'Brasil';
     const continent = getCountryContinent(finalNationality);
     const trimmedCover = coverUrl.trim();
+    const trimmedSecondCover = secondCoverUrl.trim();
     const cleanYear = Math.max(0, Number(pubYear) || 0);
     const cleanPages = Math.max(0, Number(pages) || 0);
     const cleanTranslator = translator.trim() || undefined;
+    const cleanNotes = notes.trim() || undefined;
 
     setSaving(true);
     setFormError('');
@@ -289,12 +313,15 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
           title: title.trim(),
           author: author.trim(),
           translator: cleanTranslator,
+          notes: cleanNotes,
           nationality: finalNationality,
           continent,
           year: cleanYear,
           pages: cleanPages,
           coverUrl: trimmedCover || undefined,
           coverFallback: trimmedCover ? coverFallback : undefined,
+          secondCoverUrl: trimmedSecondCover || undefined,
+          secondCoverFallback: trimmedSecondCover ? secondCoverFallback : undefined,
         };
         const error = await onUpdateStandaloneBook(updatedBook);
         if (error) {
@@ -310,6 +337,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
           title: title.trim(),
           author: author.trim(),
           translator: cleanTranslator,
+          notes: cleanNotes,
           year: cleanYear,
           pages: cleanPages,
           nationality: finalNationality,
@@ -322,6 +350,8 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
           status: 'fichamento',
           coverUrl: trimmedCover || undefined,
           coverFallback: trimmedCover ? coverFallback : undefined,
+          secondCoverUrl: trimmedSecondCover || undefined,
+          secondCoverFallback: trimmedSecondCover ? secondCoverFallback : undefined,
           fichamento: {
             items: [],
             ...(trimmedRef ? { reference: trimmedRef } : {}),
@@ -689,6 +719,8 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
                       const sectionCount = (book.fichamento?.sections ?? []).length;
                       const firstQuote = getFirstQuoteWithText(book);
                       const isStandalone = book.status === 'fichamento';
+                      const hasSecondCover = Boolean(book.secondCoverUrl?.trim());
+                      const showingSecond = hasSecondCover && flippedCovers.has(book.id);
 
                       return (
                         <article
@@ -697,42 +729,59 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
                         >
                           <div className="flex gap-3.5 items-start">
                             {/* Clickable Cover Thumbnail */}
-                            <button
-                              type="button"
-                              onClick={() => onOpenCover(book)}
-                              title={`Ver capa de ${book.title}`}
-                              aria-label={`Ver capa destacada de ${book.title}`}
-                              className="shrink-0 w-16 sm:w-20 self-start rounded-md shadow-inner overflow-hidden border border-stone-300/40 dark:border-stone-700 relative cursor-pointer group/cover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                            >
-                              <CoverImage
-                                src={book.coverUrl}
-                                fallbackSrc={book.coverFallback}
-                                alt={book.title}
-                                className="block w-full h-auto"
-                                fallback={
-                                  <div
-                                    className={`w-full h-24 sm:h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
-                                  >
-                                    <div className="text-[9px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
-                                      {book.title}
-                                    </div>
-                                    <div>
-                                      <div className="text-[8px] opacity-80 line-clamp-1 italic">
-                                        {book.author}
+                            <div className="shrink-0 w-16 sm:w-20 self-start relative">
+                              <button
+                                type="button"
+                                onClick={() => onOpenCover(book)}
+                                title={`Ver capa de ${book.title}`}
+                                aria-label={`Ver capa destacada de ${book.title}`}
+                                className="block w-full rounded-md shadow-inner overflow-hidden border border-stone-300/40 dark:border-stone-700 relative cursor-pointer group/cover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                              >
+                                <CoverImage
+                                  src={showingSecond ? book.secondCoverUrl : book.coverUrl}
+                                  fallbackSrc={showingSecond ? book.secondCoverFallback : book.coverFallback}
+                                  alt={showingSecond ? `${book.title} (segunda capa)` : book.title}
+                                  className="block w-full h-auto"
+                                  fallback={
+                                    <div
+                                      className={`w-full h-24 sm:h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
+                                    >
+                                      <div className="text-[9px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
+                                        {book.title}
                                       </div>
-                                      {book.year > 0 && (
-                                        <div className="text-[8px] font-mono mt-0.5 opacity-70">
-                                          {book.year}
+                                      <div>
+                                        <div className="text-[8px] opacity-80 line-clamp-1 italic">
+                                          {book.author}
                                         </div>
-                                      )}
+                                        {book.year > 0 && (
+                                          <div className="text-[8px] font-mono mt-0.5 opacity-70">
+                                            {book.year}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
-                                  </div>
-                                }
-                              />
-                              <div className="absolute inset-0 bg-stone-950/50 opacity-0 group-hover/cover:opacity-100 transition-opacity flex items-center justify-center text-amber-300">
-                                <Maximize2 size={15} className="drop-shadow-md" />
-                              </div>
-                            </button>
+                                  }
+                                />
+                                <div className="pointer-events-none absolute inset-0 bg-stone-950/50 opacity-0 group-hover/cover:opacity-100 transition-opacity flex items-center justify-center text-amber-300">
+                                  <Maximize2 size={15} className="drop-shadow-md" />
+                                </div>
+                              </button>
+
+                              {hasSecondCover && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleFlippedCover(book.id);
+                                  }}
+                                  title={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
+                                  aria-label={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
+                                  className="absolute bottom-1 right-1 z-10 px-1.5 py-0.5 rounded bg-stone-950/85 hover:bg-amber-500 text-amber-300 hover:text-on-accent border border-amber-500/40 text-[9px] font-mono font-bold leading-none shadow-sm transition-colors cursor-pointer"
+                                >
+                                  {showingSecond ? '2/2' : '1/2'}
+                                </button>
+                              )}
+                            </div>
 
                             {/* Book Info & Quote Snippet */}
                             <div className="min-w-0 flex-1 space-y-2">
@@ -795,14 +844,27 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
 
                           {/* Card Actions */}
                           <div className="pt-2.5 border-t border-stone-200/70 dark:border-stone-800/80 flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onOpenFichamento(book)}
-                              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-                            >
-                              <FileText size={13} />
-                              <span>Abrir Fichamento</span>
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onOpenFichamento(book)}
+                                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-on-accent font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                              >
+                                <FileText size={13} />
+                                <span>Abrir Fichamento</span>
+                              </button>
+                              {book.notes?.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenCover(book)}
+                                  className="p-1.5 rounded-lg text-amber-400/85 hover:text-amber-300 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+                                  title={book.notes.trim()}
+                                  aria-label="Ver comentário da obra"
+                                >
+                                  <MessageSquareText size={14} />
+                                </button>
+                              )}
+                            </div>
 
                             {isStandalone && (
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -988,10 +1050,16 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
             </div>
           </div>
 
-          <TranslatorField
-            id={translatorId}
-            value={translator}
-            onChange={setTranslator}
+          <OptionalBookDetails
+            baseId={`${formId}-optional`}
+            translator={translator}
+            onTranslatorChange={setTranslator}
+            notes={notes}
+            onNotesChange={setNotes}
+            secondCoverUrl={secondCoverUrl}
+            onSecondCoverUrlChange={setSecondCoverUrl}
+            onSecondCoverFallbackChange={setSecondCoverFallback}
+            onSecondCoverPendingChange={setSecondCoverPending}
             books={books}
             resetKey={`${isFormOpen}-${editingBook?.id ?? 'new'}`}
           />
@@ -1071,7 +1139,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || coverPending}
+              disabled={saving || coverPending || secondCoverPending}
               className="flex items-center gap-2 px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold shadow transition-all cursor-pointer disabled:opacity-50"
             >
               <Save size={15} />

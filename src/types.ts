@@ -59,6 +59,8 @@ export interface Book {
   dataSource?: string;    // Original catalog provenance
   coverUrl?: string;       // Cover image URL or null
   coverFallback?: string;  // Small embedded copy shown if coverUrl (a Drive link) cannot load
+  secondCoverUrl?: string;       // Optional second cover image URL
+  secondCoverFallback?: string;  // Small embedded copy shown if secondCoverUrl (a Drive link) cannot load
   notes?: string;          // Optional user notes
   genre?: string;          // Optional literary genre
   status?: 'read' | 'reading' | 'wishlist' | 'fichamento'; // Status of reading (default: 'read')

@@ -64,7 +64,7 @@ function writeCachedBooks(books: Book[]): void {
     // Browser storage is small (about 5 MB): keep at least the books, without fichamentos and cover copies.
   }
   try {
-    const slim = books.map(({ fichamento: _fichamento, coverFallback: _coverFallback, ...rest }) => rest);
+    const slim = books.map(({ fichamento: _fichamento, coverFallback: _coverFallback, secondCoverFallback: _secondCoverFallback, ...rest }) => rest);
     localStorage.setItem(LOCAL_STORAGE_CACHE_KEY, JSON.stringify(slim));
     localStorage.setItem(LOCAL_STORAGE_CACHE_SLIM_KEY, '1');
   } catch (e) {
@@ -492,7 +492,8 @@ export default function App() {
     bookId: number,
     rating: number,
     month: MonthName,
-    readingYear: number
+    readingYear: number,
+    notes?: string
   ) => {
     const target = books.find((book) => book.id === bookId);
     if (!target) return;
@@ -505,6 +506,7 @@ export default function App() {
       month,
       readingYear,
       monthId: nextMonthPosition(books, readingYear, month, target.id),
+      notes: notes !== undefined ? (notes.trim() || undefined) : target.notes,
     };
 
     void persistReading(completedBook, 'Conclusão da leitura', [readingYear]);

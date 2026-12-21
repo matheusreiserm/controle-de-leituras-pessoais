@@ -187,6 +187,15 @@ test('writes to Firestore drop undefined at any depth and give up the cover copy
   const prepared = firestoreBooks.prepareBookForWrite(heavy);
   assert.equal(prepared.coverFallback, undefined);
   assert.equal(prepared.coverUrl, heavy.coverUrl);
+
+  const heavySecond = {
+    ...book,
+    secondCoverUrl: 'https://lh3.googleusercontent.com/d/second=w1000',
+    secondCoverFallback: 'data:image/webp;base64,' + 'B'.repeat(950000),
+  };
+  const preparedSecond = firestoreBooks.prepareBookForWrite(heavySecond);
+  assert.equal(preparedSecond.secondCoverFallback, undefined);
+  assert.equal(preparedSecond.secondCoverUrl, heavySecond.secondCoverUrl);
 });
 
 test('a restore writes only the books that differ from the cloud', () => {

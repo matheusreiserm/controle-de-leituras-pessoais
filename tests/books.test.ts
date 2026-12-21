@@ -40,6 +40,8 @@ test('a backup round trip keeps every field of every book, nothing added or drop
     ...INITIAL_BOOKS[1],
     coverUrl: 'https://lh3.googleusercontent.com/d/abc=w1000',
     coverFallback: 'data:image/webp;base64,Y292ZXI=',
+    secondCoverUrl: 'https://lh3.googleusercontent.com/d/second=w1000',
+    secondCoverFallback: 'data:image/webp;base64,c2Vjb25k',
     genre: 'Romance',
     notes: 'Lido em voz alta.',
     fichamento: {
@@ -123,5 +125,40 @@ test('validateBackupPayload preserves trimmed translator and omits blank transla
   assert.equal(restored.isValid, true, restored.error);
   assert.equal(restored.books?.[0].translator, 'Paulo Bezerra');
   assert.equal(restored.books?.[1].translator, undefined);
+});
+
+test('validateBackupPayload preserves second cover and trimmed notes and drops blanks or orphaned fallback', () => {
+  const raw = [
+    {
+      ...INITIAL_BOOKS[0],
+      id: 301,
+      secondCoverUrl: '  https://lh3.googleusercontent.com/d/second=w1000  ',
+      secondCoverFallback: 'data:image/webp;base64,c2Vjb25k',
+      notes: '  Edição rara com ilustrações.  ',
+    },
+    {
+      ...INITIAL_BOOKS[1],
+      id: 302,
+      secondCoverUrl: '   ',
+      secondCoverFallback: 'data:image/webp;base64,b3JwaGFu',
+      notes: '   ',
+    },
+    {
+      ...INITIAL_BOOKS[2],
+      id: 303,
+      secondCoverUrl: 'https://lh3.googleusercontent.com/d/third=w1000',
+      secondCoverFallback: 'https://example.com/not-data-url.png',
+    },
+  ];
+  const restored = validateBackupPayload(JSON.parse(JSON.stringify(raw)));
+  assert.equal(restored.isValid, true, restored.error);
+  assert.equal(restored.books?.[0].secondCoverUrl, 'https://lh3.googleusercontent.com/d/second=w1000');
+  assert.equal(restored.books?.[0].secondCoverFallback, 'data:image/webp;base64,c2Vjb25k');
+  assert.equal(restored.books?.[0].notes, 'Edição rara com ilustrações.');
+  assert.equal(restored.books?.[1].secondCoverUrl, undefined);
+  assert.equal(restored.books?.[1].secondCoverFallback, undefined);
+  assert.equal(restored.books?.[1].notes, undefined);
+  assert.equal(restored.books?.[2].secondCoverUrl, 'https://lh3.googleusercontent.com/d/third=w1000');
+  assert.equal(restored.books?.[2].secondCoverFallback, undefined);
 });
 
