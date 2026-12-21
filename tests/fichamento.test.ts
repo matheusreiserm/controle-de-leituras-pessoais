@@ -380,7 +380,7 @@ test('groupFichamentosByAuthor groups integrated and standalone fichamentos, sup
     ],
   );
 
-  // Search matches book translator accent-insensitively
+  // Search matches book translator and notes accent-insensitively
   const withTranslator = [
     ...books,
     buildBook({
@@ -388,6 +388,7 @@ test('groupFichamentosByAuthor groups integrated and standalone fichamentos, sup
       title: 'Crime e Castigo',
       author: 'Fiódor Dostoiévski',
       translator: 'Paulo Bezerra',
+      notes: 'Edição comemorativa com posfácio.',
       nationality: 'Rússia',
       status: 'read',
       fichamento: { items: [{ id: 'd1', page: '50', text: 'Raskólnikov.' }] },
@@ -395,6 +396,10 @@ test('groupFichamentosByAuthor groups integrated and standalone fichamentos, sup
   ];
   assert.deepEqual(
     groupFichamentosByAuthor(withTranslator, { search: 'paulo bezerra' }).map((g) => g.books.map((b) => b.title)),
+    [['Crime e Castigo']],
+  );
+  assert.deepEqual(
+    groupFichamentosByAuthor(withTranslator, { search: 'edicao comemorativa' }).map((g) => g.books.map((b) => b.title)),
     [['Crime e Castigo']],
   );
 });

@@ -198,6 +198,11 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
         ? item.yearBookId
         : undefined;
 
+    const secondCoverUrl =
+      typeof item.secondCoverUrl === 'string' && item.secondCoverUrl.trim()
+        ? item.secondCoverUrl.trim()
+        : undefined;
+
     const validatedBook: Book = {
       id,
       title: item.title.trim(),
@@ -216,6 +221,13 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
       yearBookId: validYearBookId,
       coverUrl: typeof item.coverUrl === 'string' ? item.coverUrl.trim() : undefined,
       coverFallback: typeof item.coverFallback === 'string' && item.coverFallback.startsWith('data:image/') ? item.coverFallback : undefined,
+      secondCoverUrl,
+      secondCoverFallback:
+        secondCoverUrl &&
+        typeof item.secondCoverFallback === 'string' &&
+        item.secondCoverFallback.startsWith('data:image/')
+          ? item.secondCoverFallback
+          : undefined,
       genre: typeof item.genre === 'string' && item.genre.trim() ? item.genre.trim() : undefined,
       dataSource: typeof item.dataSource === 'string' && item.dataSource.trim() ? item.dataSource.trim() : undefined,
       notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim() : undefined,

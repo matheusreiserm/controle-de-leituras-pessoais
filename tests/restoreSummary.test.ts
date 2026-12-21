@@ -40,3 +40,19 @@ test('summarizeRestore labels translator changes as tradução', () => {
   assert.equal(summary.changed, 1);
   assert.deepEqual(Object.fromEntries(summary.fields), { tradução: 1 });
 });
+
+test('summarizeRestore labels notes as comentários and groups second cover fields as segunda capa', () => {
+  const current = [INITIAL_BOOKS[0]];
+  const incoming = [{
+    ...INITIAL_BOOKS[0],
+    notes: 'Excelente edição comentada.',
+    secondCoverUrl: 'https://lh3.googleusercontent.com/d/second=w1000',
+    secondCoverFallback: 'data:image/webp;base64,c2Vjb25k',
+  }];
+  const summary = summarizeRestore(current, incoming);
+  assert.equal(summary.changed, 1);
+  assert.deepEqual(Object.fromEntries(summary.fields), {
+    comentários: 1,
+    'segunda capa': 1,
+  });
+});

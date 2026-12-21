@@ -121,7 +121,8 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
         const matchTitle = normalizeString(b.title).includes(q);
         const matchAuthor = normalizeString(b.author).includes(q);
         const matchTranslator = b.translator ? normalizeString(b.translator).includes(q) : false;
-        if (!matchTitle && !matchAuthor && !matchTranslator) return false;
+        const matchNotes = b.notes ? normalizeString(b.notes).includes(q) : false;
+        if (!matchTitle && !matchAuthor && !matchTranslator && !matchNotes) return false;
       }
       return true;
     });
@@ -308,7 +309,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Título, autor ou tradução..."
+                  placeholder="Título, autor, tradução ou comentário..."
                   className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl pl-2.5 pr-7 py-1.5 text-xs text-stone-800 dark:text-stone-200 font-medium focus:ring-2 focus:ring-amber-500 outline-none"
                 />
                 {searchQuery && (
