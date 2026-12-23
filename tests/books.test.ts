@@ -169,3 +169,26 @@ test('validateBackupPayload preserves second cover and trimmed notes and drops b
   assert.equal(restored.books?.[2].activeCover, undefined);
 });
 
+test('validateBackupPayload preserves trimmed per-quote translation and omits blank translation', () => {
+  const raw = [
+    {
+      ...INITIAL_BOOKS[0],
+      id: 401,
+      fichamento: {
+        reference: 'RÉTIF DE LA BRETONNE. 1788.',
+        items: [
+          { id: 't1', page: '7', text: 'Rétif de la Bretonne.', translation: '  Rétif permanece.  ' },
+          { id: 't2', page: '8', text: 'Ces Nuits.', translation: '   ' },
+        ],
+      },
+    },
+  ];
+  const restored = validateBackupPayload(JSON.parse(JSON.stringify(raw)));
+  assert.equal(restored.isValid, true, restored.error);
+  const items = restored.books?.[0].fichamento?.items;
+  assert.equal(items?.[0].translation, 'Rétif permanece.');
+  assert.equal(items?.[1].translation, undefined);
+  assert.equal('translation' in (items?.[1] ?? {}), false);
+});
+
+

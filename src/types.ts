@@ -23,6 +23,7 @@ export interface FichamentoItem {
   id: string;
   page: string;  // e.g. "p. 45" or "102-108"
   text: string;  // quote, excerpt, or notes
+  translation?: string; // Optional manual translation attached to this quote
   sectionId?: string; // Text of the table of contents chosen by hand; otherwise found by page
 }
 

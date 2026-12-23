@@ -8,8 +8,8 @@ import { escapeHtml, quoteToHtml, quoteToMarkdown, quoteToPlainText } from './qu
  */
 export type FichamentoItemStatus = 'published' | 'edited' | 'new' | 'removed';
 
-export function hasContent(item: Pick<FichamentoItem, 'page' | 'text'>): boolean {
-  return !!((item.page || '').trim() || (item.text || '').trim());
+export function hasContent(item: Pick<FichamentoItem, 'page' | 'text' | 'translation'>): boolean {
+  return !!((item.page || '').trim() || (item.text || '').trim() || (item.translation || '').trim());
 }
 
 export function createEmptyItem(): FichamentoItem {
@@ -83,7 +83,11 @@ function bookMatchesFichamentoSearch(book: Book, normSearch: string): boolean {
       (item) =>
         normalizeString(item.page || '').includes(normSearch) ||
         normalizeString(item.text || '').includes(normSearch) ||
-        normalizeString(quoteToPlainText(item.text || '')).includes(normSearch),
+        normalizeString(quoteToPlainText(item.text || '')).includes(normSearch) ||
+        (item.translation
+          ? normalizeString(item.translation).includes(normSearch) ||
+            normalizeString(quoteToPlainText(item.translation)).includes(normSearch)
+          : false),
     )
   ) {
     return true;
@@ -203,7 +207,12 @@ export function loadPublishedItems(items: FichamentoItem[] | undefined): Fichame
   return (items || []).filter(hasContent).map((item) => {
     const id = item.id && !seen.has(item.id) ? item.id : createEmptyItem().id;
     seen.add(id);
-    return id === item.id ? item : { ...item, id };
+    const hasBlankTranslation = typeof item.translation === 'string' && !item.translation.trim();
+    if (!hasBlankTranslation) {
+      return id === item.id ? item : { ...item, id };
+    }
+    const { translation: _blank, ...rest } = item;
+    return { ...rest, id };
   });
 }
 
@@ -215,7 +224,10 @@ export function itemStatus(
   const original = published.get(item.id);
   if (!original) return 'new';
   if (removed.has(item.id)) return 'removed';
-  return original.page === item.page && original.text === item.text && (original.sectionId ?? '') === (item.sectionId ?? '')
+  return original.page === item.page &&
+    original.text === item.text &&
+    (original.translation ?? '') === (item.translation ?? '') &&
+    (original.sectionId ?? '') === (item.sectionId ?? '')
     ? 'published'
     : 'edited';
 }
@@ -249,7 +261,16 @@ export function summarize(
 export function itemsToPublish(items: FichamentoItem[], removed: ReadonlySet<string>): FichamentoItem[] {
   return items
     .filter((item) => !removed.has(item.id) && hasContent(item))
-    .map((item) => ({ ...item, page: item.page.trim(), text: item.text.trim() }));
+    .map((item) => {
+      const { translation: rawTranslation, ...rest } = item;
+      const trimmedTranslation = (rawTranslation || '').trim();
+      return {
+        ...rest,
+        page: item.page.trim(),
+        text: item.text.trim(),
+        ...(trimmedTranslation ? { translation: trimmedTranslation } : {}),
+      };
+    });
 }
 
 /** "11" → "p. 11"; values that already say where they are ("p. 45", "2024, p. 15", "Kindle 120") stay as typed. */
@@ -258,10 +279,15 @@ export function pageLabel(page: string): string {
   return /^\d+(?:\s*[-–—,]\s*\d+)*$/.test(value) ? `p. ${value}` : value;
 }
 
-/** Quotes with text, grouped by the table of contents, numbered in reading order across groups. */
+/** Quotes with text or translation, grouped by the table of contents, numbered in reading order across groups. */
 function exportGroups(items: FichamentoItem[], sections?: FichamentoSection[]) {
   let number = 0;
-  return groupBySection(items.filter((item) => quoteToPlainText(item.text).trim()), sections).map((group) => ({
+  return groupBySection(
+    items.filter(
+      (item) => quoteToPlainText(item.text).trim() || quoteToPlainText(item.translation || '').trim(),
+    ),
+    sections,
+  ).map((group) => ({
     section: group.section,
     items: group.items.map((item) => {
       number += 1;
@@ -282,7 +308,14 @@ export function formatFichamentoText(
   output += `----------------------------------------\n\n`;
   for (const group of exportGroups(items, sections)) {
     if (group.section) output += `== ${sectionHeading(group.section)} (p. ${group.section.startPage}) ==\n\n`;
-    for (const { item, raw } of group.items) output += `[${raw}]\n${quoteToPlainText(item.text.trim()).trim()}\n\n`;
+    for (const { item, raw } of group.items) {
+      const mainText = quoteToPlainText(item.text.trim()).trim();
+      const transText = quoteToPlainText((item.translation || '').trim()).trim();
+      output += `[${raw}]\n`;
+      if (mainText) output += `${mainText}\n`;
+      if (transText) output += `${mainText ? '\n' : ''}Tradução:\n${transText}\n`;
+      output += '\n';
+    }
   }
   return output;
 }
@@ -299,7 +332,17 @@ export function formatFichamentoClipboardHtml(
   lines.push('----------------------------------------', '');
   for (const group of exportGroups(items, sections)) {
     if (group.section) lines.push(escapeHtml(`== ${sectionHeading(group.section)} (p. ${group.section.startPage}) ==`), '');
-    for (const { item, raw } of group.items) lines.push(escapeHtml(`[${raw}]`), quoteToHtml(item.text.trim()), '');
+    for (const { item, raw } of group.items) {
+      const mainHtml = quoteToPlainText(item.text).trim() ? quoteToHtml(item.text.trim()) : '';
+      const transHtml = quoteToPlainText(item.translation || '').trim() ? quoteToHtml((item.translation || '').trim()) : '';
+      lines.push(escapeHtml(`[${raw}]`));
+      if (mainHtml) lines.push(mainHtml);
+      if (transHtml) {
+        if (mainHtml) lines.push('');
+        lines.push('<strong>Tradução:</strong>', transHtml);
+      }
+      lines.push('');
+    }
   }
   return lines.join('<br>');
 }
@@ -316,8 +359,15 @@ export function formatFichamentoMarkdown(
   for (const group of exportGroups(items, sections)) {
     if (group.section) output += `## ${sectionHeading(group.section)}\n\n`;
     for (const { item, label } of group.items) {
+      const mainMd = quoteToPlainText(item.text).trim()
+        ? quoteToMarkdown(item.text.trim()).trim().split('\n').map((line) => `> ${line}`.trimEnd()).join('\n')
+        : '';
+      const transMd = quoteToPlainText(item.translation || '').trim()
+        ? quoteToMarkdown((item.translation || '').trim()).trim().split('\n').map((line) => `> ${line}`.trimEnd()).join('\n')
+        : '';
       output += `${grouped ? '###' : '##'} ${label}\n\n`;
-      output += quoteToMarkdown(item.text.trim()).trim().split('\n').map((line) => `> ${line}`.trimEnd()).join('\n') + '\n\n';
+      if (mainMd) output += `${mainMd}\n\n`;
+      if (transMd) output += `**Tradução:**\n\n${transMd}\n\n`;
     }
   }
   return output;
@@ -334,7 +384,15 @@ export function formatFichamentoHtml(
     .map((group) => {
       const heading = group.section ? `<h2 class="text">${escapeHtml(sectionHeading(group.section))}</h2>` : '';
       const quotes = group.items
-        .map(({ item, label }) => `<section><h3>${escapeHtml(label)}</h3><blockquote>${quoteToHtml(item.text.trim())}</blockquote></section>`)
+        .map(({ item, label }) => {
+          const mainBlock = quoteToPlainText(item.text).trim()
+            ? `<blockquote>${quoteToHtml(item.text.trim())}</blockquote>`
+            : '';
+          const transBlock = quoteToPlainText(item.translation || '').trim()
+            ? `<div class="translation"><p class="translation-label">Tradução</p><blockquote>${quoteToHtml((item.translation || '').trim())}</blockquote></div>`
+            : '';
+          return `<section><h3>${escapeHtml(label)}</h3>${mainBlock}${transBlock}</section>`;
+        })
         .join('\n');
       return heading + quotes;
     })
@@ -349,6 +407,9 @@ export function formatFichamentoHtml(
   h2.text { font-size: 1.15rem; margin: 2rem 0 .2rem; padding-bottom: .3rem; border-bottom: 1px solid #e5d3b3; break-after: avoid; }
   h3 { font-family: ui-monospace, monospace; font-size: .8rem; color: #8a5a14; margin: 1.4rem 0 .3rem; }
   blockquote { margin: 0; padding-left: 1rem; border-left: 2px solid #d9b77e; }
+  .translation { margin-top: .55rem; }
+  .translation-label { font-family: ui-sans-serif, system-ui, sans-serif; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: #78716c; margin: 0 0 .2rem; }
+  .translation blockquote { border-left-color: #cbd5e1; color: #444; }
   section { break-inside: avoid; }
 </style></head><body>
 <h1>${escapeHtml(book.title)}</h1><p class="author">${escapeHtml(book.author)}</p>
@@ -452,7 +513,10 @@ function stable(value: unknown): string {
 }
 
 const sameItem = (left: FichamentoItem, right: FichamentoItem) =>
-  left.page === right.page && left.text === right.text && (left.sectionId ?? '') === (right.sectionId ?? '');
+  left.page === right.page &&
+  left.text === right.text &&
+  (left.translation ?? '') === (right.translation ?? '') &&
+  (left.sectionId ?? '') === (right.sectionId ?? '');
 
 const sameSection = (left: FichamentoSection, right: FichamentoSection) =>
   left.title === right.title &&

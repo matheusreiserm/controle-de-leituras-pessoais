@@ -2,8 +2,8 @@
  * Texto das citações do fichamento.
  *
  * Cada citação continua sendo uma string, com uma marcação mínima no estilo Markdown:
- *   *itálico*, **negrito** e ***os dois***; \* e \_ são caracteres literais.
- *   ___ (três ou mais sublinhados) marca a virada de página: sozinho numa linha, ou entre
+ *   *itálico*, **negrito** e ***os dois***; \* e \_ são caracteres literais (use \_\_\_ para sublinhados literais).
+ *   ___ ou \___ (três ou mais sublinhados) marca a virada de página: sozinho numa linha, ou entre
  *   espaços no meio do texto. Na tela vira uma linha discreta; no texto copiado, exportado
  *   ou impresso ela some (a linha da marca sai inteira; no meio do texto fica um espaço).
  *
@@ -27,8 +27,8 @@ export interface QuoteBreak {
 
 export type QuoteNode = QuoteSpan | QuoteBreak;
 
-const BREAK_LINE = /^[ \t]*_{3,}[ \t]*$/;
-const INLINE_BREAK = /[ \t]*(?<![^ \t])_{3,}(?![^ \t])[ \t]*/;
+const BREAK_LINE = /^[ \t]*\\?_{3,}[ \t]*$/;
+const INLINE_BREAK = /[ \t]*(?<![^ \t])\\?_{3,}(?![^ \t])[ \t]*/;
 const ESCAPED_STAR = '\uE000';
 const ESCAPED_UNDERSCORE = '\uE001';
 
@@ -198,7 +198,7 @@ function wrapMarkers(text: string, italic: boolean, bold: boolean): string {
   return `${lead}${marker}${core}${marker}${trail}`;
 }
 
-const escapeMarkers = (text: string) => text.replace(/\*/g, '\\*').replace(/_{3,}/g, (run) => `\\${run}`);
+const escapeMarkers = (text: string) => text.replace(/\*/g, '\\*');
 const escapeMarkdown = (text: string) => text.replace(/\*/g, '\\*').replace(/_/g, '\\_');
 
 /** Markdown export: emphasis kept, page turns gone. */
@@ -361,7 +361,7 @@ export function nodesToSource(nodes: QuoteNode[]): string {
     .trim();
 }
 
-/** A paste with no formatting: the text as it came, with literal "*" and "___" kept literal. */
+/** A paste with no formatting: the text as it came, with literal "*" escaped and ___/\___ kept as page turns. */
 export function plainToSource(text: string): string {
   return escapeMarkers(text.replace(/\r\n?/g, '\n').replace(INVISIBLE, ''));
 }

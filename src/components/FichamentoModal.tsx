@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Book, FichamentoData, FichamentoItem, FichamentoSection } from '../types';
 import type { FichamentoMetaPatch } from '../lib/firestoreBooks';
-import { X, Plus, Trash2, FileText, Copy, Check, BookOpen, Pencil, Undo2, Download, ListTree, ChevronDown, type LucideIcon } from 'lucide-react';
+import { X, Plus, Trash2, FileText, Copy, Check, BookOpen, Pencil, Undo2, Download, ListTree, ChevronDown, Languages, type LucideIcon } from 'lucide-react';
 import {
   cleanSections,
   createEmptyItem,
@@ -56,7 +56,9 @@ interface AutoGrowTextareaProps {
   placeholder?: string;
   className?: string;
   'aria-label'?: string;
+  rows?: number;
   focusOnMount?: boolean;
+  focusKey?: number;
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
   onCopy?: React.ClipboardEventHandler<HTMLTextAreaElement>;
   onCut?: React.ClipboardEventHandler<HTMLTextAreaElement>;
@@ -64,8 +66,9 @@ interface AutoGrowTextareaProps {
 }
 
 /** Grows with its content, so a long quote is always shown in full while it is edited. */
-function AutoGrowTextarea({ focusOnMount, className = '', value, ...props }: AutoGrowTextareaProps) {
+function AutoGrowTextarea({ rows = 3, focusOnMount, focusKey, className = '', value, ...props }: AutoGrowTextareaProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const lastFocusKey = useRef<number | undefined>(undefined);
   const fit = useCallback(() => {
     const element = ref.current;
     if (!element) return;
@@ -98,13 +101,22 @@ function AutoGrowTextarea({ focusOnMount, className = '', value, ...props }: Aut
     // Focus runs once, when the field appears; later changes to the request must not steal the cursor.
   }, [fit]);
 
-  return <textarea ref={ref} rows={3} value={value} {...props} className={`resize-none overflow-hidden ${className}`} />;
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || focusKey === undefined || lastFocusKey.current === focusKey) return;
+    lastFocusKey.current = focusKey;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+  }, [focusKey]);
+
+  return <textarea ref={ref} rows={rows} value={value} {...props} className={`resize-none overflow-hidden ${className}`} />;
 }
 
-function IconAction({ icon: Icon, title, danger = false, onClick }: {
+function IconAction({ icon: Icon, title, danger = false, active = false, onClick }: {
   icon: LucideIcon;
   title: string;
   danger?: boolean;
+  active?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -113,8 +125,12 @@ function IconAction({ icon: Icon, title, danger = false, onClick }: {
       onClick={onClick}
       title={title}
       aria-label={title}
-      className={`rounded-md p-1.5 text-stone-600 transition-colors cursor-pointer ${
-        danger ? 'hover:text-rose-400 hover:bg-rose-500/10' : 'hover:text-amber-300 hover:bg-stone-800'
+      className={`rounded-md p-1.5 transition-colors cursor-pointer ${
+        danger
+          ? 'text-stone-600 hover:text-rose-400 hover:bg-rose-500/10'
+          : active
+            ? 'text-amber-300 bg-amber-500/10 hover:bg-amber-500/20'
+            : 'text-stone-600 hover:text-amber-300 hover:bg-stone-800'
       }`}
     >
       <Icon size={14} />
@@ -147,9 +163,15 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   // Snapshot of what is saved; anything that differs from it is waiting to be published.
   const [published, setPublished] = useState<Map<string, FichamentoItem>>(() => new Map());
   const [editing, setEditing] = useState<Set<string>>(() => new Set());
+  const [translationOpen, setTranslationOpen] = useState<Set<string>>(() => new Set());
   // Saved quotes deleted in this session: hidden right away, dropped for good on publish.
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
-  const [focusRequest, setFocusRequest] = useState<{ id: string; field: 'page' | 'text' } | null>(null);
+  const focusSeqRef = useRef(0);
+  const [focusRequest, setFocusRequest] = useState<{ id: string; field: 'page' | 'text' | 'translation'; key: number } | null>(null);
+  const requestFocus = (id: string, field: 'page' | 'text' | 'translation') => {
+    focusSeqRef.current += 1;
+    setFocusRequest({ id, field, key: focusSeqRef.current });
+  };
   const [copied, setCopied] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -178,8 +200,14 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     setPublished(new Map(saved.map((item) => [item.id, item])));
     setItems(first ? [first] : saved);
     setEditing(new Set());
+    setTranslationOpen(new Set());
     setRemoved(new Set());
-    setFocusRequest(first ? { id: first.id, field: 'page' } : null);
+    if (first) {
+      focusSeqRef.current += 1;
+      setFocusRequest({ id: first.id, field: 'page', key: focusSeqRef.current });
+    } else {
+      setFocusRequest(null);
+    }
     setExportOpen(false);
     setSaveError('');
     setJustPublished(false);
@@ -229,8 +257,17 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     return found ? `Pela página: ${found.title || 'sem título'}` : 'Pela página';
   };
 
-  const updateItem = (id: string, field: 'page' | 'text', value: string) => {
-    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
+  const updateItem = (id: string, field: 'page' | 'text' | 'translation', value: string) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        if (field === 'translation' && !value) {
+          const { translation: _empty, ...rest } = item;
+          return rest;
+        }
+        return { ...item, [field]: value };
+      })
+    );
   };
 
   const setItemSection = (id: string, sectionId: string) => {
@@ -255,12 +292,46 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const addItem = () => {
     const item = createEmptyItem();
     setItems((prev) => [...prev, item]);
-    setFocusRequest({ id: item.id, field: 'page' });
+    requestFocus(item.id, 'page');
   };
 
   const startEditing = (id: string) => {
     setEditing((prev) => new Set(prev).add(id));
-    setFocusRequest({ id, field: 'text' });
+    requestFocus(id, 'text');
+  };
+
+  const closeTranslationPanel = (id: string) => {
+    setTranslationOpen((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  const openTranslation = (id: string) => {
+    setEditing((prev) => new Set(prev).add(id));
+    setTranslationOpen((prev) => new Set(prev).add(id));
+    requestFocus(id, 'translation');
+  };
+
+  const toggleTranslation = (id: string, item: FichamentoItem) => {
+    const hasTranslation = Boolean((item.translation || '').trim());
+    const isOpen = hasTranslation || translationOpen.has(id);
+    if (!isOpen) {
+      setTranslationOpen((prev) => new Set(prev).add(id));
+      requestFocus(id, 'translation');
+    } else if (!hasTranslation) {
+      closeTranslationPanel(id);
+      updateItem(id, 'translation', '');
+    } else {
+      requestFocus(id, 'translation');
+    }
+  };
+
+  const clearTranslation = (id: string) => {
+    updateItem(id, 'translation', '');
+    closeTranslationPanel(id);
   };
 
   const finishEditing = (id: string) => {
@@ -269,6 +340,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
       next.delete(id);
       return next;
     });
+    closeTranslationPanel(id);
   };
 
   const revertItem = (id: string) => {
@@ -283,6 +355,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
       setRemoved((prev) => new Set(prev).add(id));
       finishEditing(id);
     } else {
+      closeTranslationPanel(id);
       setItems((prev) => prev.filter((item) => item.id !== id));
     }
   };
@@ -332,6 +405,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
         setReference(storedReference);
         setItems(storedItems.length ? storedItems : [createEmptyItem()]);
         setEditing(new Set());
+        setTranslationOpen(new Set());
         setRemoved(new Set());
         setFocusRequest(null);
       }
@@ -424,6 +498,9 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const renderItem = (item: FichamentoItem, index: number) => {
     const status = itemStatus(item, published, removed);
     const edited = status === 'edited';
+    const hasTranslation = Boolean((item.translation || '').trim());
+    const renderedMain = quoteToPlainText(item.text).trim();
+    const renderedTranslation = quoteToPlainText(item.translation || '').trim();
 
     if (status !== 'new' && !editing.has(item.id)) {
       return (
@@ -445,11 +522,17 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
             )}
             <div className="ml-auto flex items-center">
               {edited && <IconAction icon={Undo2} title="Desfazer alteração" onClick={() => revertItem(item.id)} />}
+              <IconAction
+                icon={Languages}
+                title={hasTranslation ? 'Editar tradução' : 'Adicionar tradução'}
+                active={hasTranslation}
+                onClick={() => openTranslation(item.id)}
+              />
               <IconAction icon={Pencil} title="Editar" onClick={() => startEditing(item.id)} />
               <IconAction icon={Trash2} title="Apagar" danger onClick={() => removeItem(item.id)} />
             </div>
           </div>
-          {quoteToPlainText(item.text).trim() && (
+          {renderedMain && (
             <blockquote
               onDoubleClick={() => startEditing(item.id)}
               className="border-l-2 border-amber-500/40 pl-4 font-serif text-[15px] leading-relaxed text-stone-200 whitespace-pre-wrap break-words"
@@ -457,11 +540,32 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
               <QuoteText text={item.text} />
             </blockquote>
           )}
+          {renderedTranslation && (
+            <div
+              onDoubleClick={() => openTranslation(item.id)}
+              className={renderedMain ? 'mt-3 border-t border-stone-800/70 pt-2.5' : undefined}
+            >
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-stone-500 select-none">
+                <Languages size={11} />
+                <span>Tradução</span>
+              </div>
+              <blockquote className="border-l-2 border-stone-600/60 pl-4 font-serif text-[14.5px] leading-relaxed text-stone-300 whitespace-pre-wrap break-words">
+                <QuoteText text={item.translation!} />
+              </blockquote>
+            </div>
+          )}
         </li>
       );
     }
 
     const focusField = focusRequest?.id === item.id ? focusRequest.field : null;
+    const showTranslationField = hasTranslation || translationOpen.has(item.id);
+    const selectedSection = item.sectionId
+      ? sortedSections.find((section) => section.id === item.sectionId)
+      : undefined;
+    const sectionSelectTitle = selectedSection
+      ? selectedSection.title || 'Sem título'
+      : autoSectionLabel(item.page);
     return (
       <li
         key={item.id}
@@ -474,44 +578,91 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
         }`}
       >
         <div className="flex items-start gap-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start">
-            <input
-              type="text"
-              value={item.page}
-              autoFocus={focusField === 'page'}
-              onChange={(e) => updateItem(item.id, 'page', e.target.value)}
-              placeholder="Página"
-              aria-label="Página ou local"
-              className="w-full rounded-md border border-stone-800 bg-stone-900 px-2.5 py-2 font-mono text-xs text-amber-300 placeholder-stone-600 focus:border-amber-500/60 focus:outline-none sm:w-28"
-            />
-            <AutoGrowTextarea
-              value={item.text}
-              focusOnMount={focusField === 'text'}
-              onChange={(e) => updateItem(item.id, 'text', e.target.value)}
-              onPaste={pasteIntoQuote}
-              onCopy={(e) => copyFromQuoteField(e, false)}
-              onCut={(e) => copyFromQuoteField(e, true)}
-              onKeyDown={quoteFieldShortcut}
-              placeholder="Citação ou anotação"
-              aria-label="Texto da citação ou anotação"
-              className="w-full min-w-0 flex-1 rounded-md border border-stone-800 bg-stone-900 px-3 py-2 text-sm leading-relaxed text-stone-200 placeholder-stone-600 focus:border-amber-500/60 focus:outline-none"
-            />
-            {sortedSections.length > 0 && (
-              <select
-                value={item.sectionId && sortedSections.some((section) => section.id === item.sectionId) ? item.sectionId : ''}
-                onChange={(e) => setItemSection(item.id, e.target.value)}
-                aria-label="Texto do sumário"
-                className="w-full rounded-md border border-stone-800 bg-stone-900 px-2 py-2 text-xs text-stone-300 focus:border-amber-500/60 focus:outline-none sm:w-44"
-              >
-                <option value="">{autoSectionLabel(item.page)}</option>
-                {sortedSections.map((section) => (
-                  <option key={section.id} value={section.id}>{section.title || 'Sem título'}</option>
-                ))}
-              </select>
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
+              <input
+                type="text"
+                value={item.page}
+                autoFocus={focusField === 'page'}
+                onChange={(e) => updateItem(item.id, 'page', e.target.value)}
+                placeholder="Página"
+                aria-label="Página ou local"
+                className="w-full rounded-md border border-stone-800 bg-stone-900 px-2.5 py-2 font-mono text-xs text-amber-300 placeholder-stone-600 focus:border-amber-500/60 focus:outline-none sm:w-24"
+              />
+              <AutoGrowTextarea
+                value={item.text}
+                focusKey={focusField === 'text' ? focusRequest?.key : undefined}
+                onChange={(e) => updateItem(item.id, 'text', e.target.value)}
+                onPaste={pasteIntoQuote}
+                onCopy={(e) => copyFromQuoteField(e, false)}
+                onCut={(e) => copyFromQuoteField(e, true)}
+                onKeyDown={quoteFieldShortcut}
+                placeholder="Citação ou anotação"
+                aria-label="Texto da citação ou anotação"
+                className="w-full min-w-0 flex-1 rounded-md border border-stone-800 bg-stone-900 px-3 py-2 text-sm leading-relaxed text-stone-200 placeholder-stone-600 focus:border-amber-500/60 focus:outline-none"
+              />
+              {sortedSections.length > 0 && (
+                <select
+                  value={selectedSection ? selectedSection.id : ''}
+                  onChange={(e) => setItemSection(item.id, e.target.value)}
+                  title={sectionSelectTitle}
+                  aria-label="Texto do sumário"
+                  className="w-full rounded-md border border-stone-800 bg-stone-900 px-2 py-2 text-xs text-stone-300 focus:border-amber-500/60 focus:outline-none sm:w-28"
+                >
+                  <option value="">{autoSectionLabel(item.page)}</option>
+                  {sortedSections.map((section) => (
+                    <option key={section.id} value={section.id}>{section.title || 'Sem título'}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {showTranslationField && (
+              <div className="space-y-1.5 border-t border-stone-800/70 pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-stone-400">
+                    <Languages size={12} className="text-amber-400/80" />
+                    Tradução
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => clearTranslation(item.id)}
+                    title={hasTranslation ? 'Remover tradução' : 'Ocultar tradução'}
+                    className="inline-flex items-center gap-1 text-[11px] text-stone-500 hover:text-rose-400 transition-colors cursor-pointer"
+                  >
+                    <X size={12} />
+                    <span>Remover</span>
+                  </button>
+                </div>
+                <AutoGrowTextarea
+                  rows={2}
+                  value={item.translation || ''}
+                  focusKey={focusField === 'translation' ? focusRequest?.key : undefined}
+                  onChange={(e) => updateItem(item.id, 'translation', e.target.value)}
+                  onPaste={pasteIntoQuote}
+                  onCopy={(e) => copyFromQuoteField(e, false)}
+                  onCut={(e) => copyFromQuoteField(e, true)}
+                  onKeyDown={quoteFieldShortcut}
+                  placeholder="Tradução da citação"
+                  aria-label="Tradução da citação"
+                  className="w-full min-w-0 rounded-md border border-stone-800 bg-stone-900/80 px-3 py-2 text-sm leading-relaxed text-stone-200 placeholder-stone-600 focus:border-amber-500/60 focus:outline-none"
+                />
+              </div>
             )}
           </div>
           <div className="flex shrink-0 flex-col items-center">
             {status !== 'new' && <IconAction icon={Check} title="Concluir" onClick={() => finishEditing(item.id)} />}
+            <IconAction
+              icon={Languages}
+              title={
+                showTranslationField
+                  ? hasTranslation
+                    ? 'Ir para tradução'
+                    : 'Ocultar tradução'
+                  : 'Adicionar tradução'
+              }
+              active={showTranslationField}
+              onClick={() => toggleTranslation(item.id, item)}
+            />
             {edited && <IconAction icon={Undo2} title="Desfazer alteração" onClick={() => revertItem(item.id)} />}
             <IconAction
               icon={Trash2}
@@ -608,6 +759,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
               notes={notes}
               onNotesChange={setNotes}
               books={books}
+              showTranslator={Boolean(publishedTranslator.trim() || translator.trim())}
               resetKey={`${isOpen}-${book.id}`}
               inputClassName="!bg-stone-950 !border-stone-800 !text-xs sm:!text-sm !text-stone-100 !placeholder-stone-600"
               labelClassName="text-stone-300"
@@ -684,14 +836,9 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
 
             {/* Lista de Trechos e Citações (Página / Texto) */}
             <section className="space-y-3" onCopy={copyShownQuotes}>
-              <div className="space-y-1">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400/90">
-                  Anotações e Citações ({visibleCount})
-                </h3>
-                <p className="text-[11px] text-stone-500">
-                  Ao colar, ficam só o itálico e o negrito (ou Ctrl+I e Ctrl+B). Escreva ___ onde a página vira: a linha aparece de leve e não vai no texto copiado.
-                </p>
-              </div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400/90">
+                Anotações e Citações ({visibleCount})
+              </h3>
 
               {groups.map((group, groupIndex) => (
                 <div key={group.section?.id ?? `loose-${groupIndex}`} className="space-y-3">
