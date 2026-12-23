@@ -184,3 +184,49 @@ export function getPreferredCover(book: {
   if (!book.coverUrl?.trim()) return 2;
   return book.activeCover === 2 ? 2 : 1;
 }
+
+/** Replaces a specific cover slot (1 or 2) without shifting the other slot. */
+export function replaceCoverSlot(
+  current: CoverSlots,
+  slot: 1 | 2,
+  next: { coverUrl: string; coverFallback?: string },
+): CoverSlots {
+  if (slot === 2) {
+    return {
+      ...current,
+      secondCoverUrl: next.coverUrl,
+      secondCoverFallback: next.coverFallback,
+    };
+  }
+  return {
+    ...current,
+    coverUrl: next.coverUrl,
+    coverFallback: next.coverFallback,
+  };
+}
+
+/** Converts Drive cover upload errors into clear Portuguese messages for the user. */
+export function formatDriveCoverError(error: unknown): string {
+  const code =
+    error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : '';
+  const message = error instanceof Error ? error.message.trim() : '';
+
+  if (code === 'auth/popup-blocked' || message.includes('auth/popup-blocked')) {
+    return 'A capa foi salva em tamanho reduzido porque o navegador bloqueou a janela de autorização do Google Drive.';
+  }
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    message.includes('auth/popup-closed-by-user') ||
+    message.includes('auth/cancelled-popup-request')
+  ) {
+    return 'A capa foi salva em tamanho reduzido porque a autorização do Google Drive foi cancelada.';
+  }
+  if (message) {
+    return `A capa foi salva em tamanho reduzido; o envio para o Drive falhou. ${message}`;
+  }
+  return 'A capa foi salva em tamanho reduzido; o envio para o Drive falhou.';
+}
+
