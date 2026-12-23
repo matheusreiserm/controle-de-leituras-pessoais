@@ -43,3 +43,43 @@ test('catalog books with a degraded embedded copy go back to the full-size file'
   assert.equal(restored, 1);
   assert.deepEqual(books.map((b) => b.coverUrl), ['/covers/0007.webp', '/covers/0008.webp', 'data:image/webp;base64,AA==', 'https://firebasestorage.googleapis.com/x.webp']);
 });
+
+test('cover slot helpers attach seamlessly into slot 2, swap, and promote on removal', async () => {
+  const { attachCoverSlot, removeCoverSlot, swapCoverSlots } = await import('../src/utils/covers');
+  const empty = { coverUrl: '', coverFallback: undefined, secondCoverUrl: '', secondCoverFallback: undefined };
+
+  const one = attachCoverSlot(empty, { coverUrl: 'https://lh3.googleusercontent.com/d/one=w1000', coverFallback: 'data:image/webp;base64,MQ==' });
+  assert.deepEqual(one, {
+    coverUrl: 'https://lh3.googleusercontent.com/d/one=w1000',
+    coverFallback: 'data:image/webp;base64,MQ==',
+    secondCoverUrl: '',
+    secondCoverFallback: undefined,
+  });
+
+  const two = attachCoverSlot(one, { coverUrl: 'https://lh3.googleusercontent.com/d/two=w1000', coverFallback: 'data:image/webp;base64,Mg==' });
+  assert.deepEqual(two, {
+    coverUrl: 'https://lh3.googleusercontent.com/d/one=w1000',
+    coverFallback: 'data:image/webp;base64,MQ==',
+    secondCoverUrl: 'https://lh3.googleusercontent.com/d/two=w1000',
+    secondCoverFallback: 'data:image/webp;base64,Mg==',
+  });
+
+  const swapped = swapCoverSlots(two);
+  assert.deepEqual(swapped, {
+    coverUrl: 'https://lh3.googleusercontent.com/d/two=w1000',
+    coverFallback: 'data:image/webp;base64,Mg==',
+    secondCoverUrl: 'https://lh3.googleusercontent.com/d/one=w1000',
+    secondCoverFallback: 'data:image/webp;base64,MQ==',
+  });
+
+  const promoted = removeCoverSlot(two, 1);
+  assert.deepEqual(promoted, {
+    coverUrl: 'https://lh3.googleusercontent.com/d/two=w1000',
+    coverFallback: 'data:image/webp;base64,Mg==',
+    secondCoverUrl: '',
+    secondCoverFallback: undefined,
+  });
+
+  const droppedSecond = removeCoverSlot(two, 2);
+  assert.deepEqual(droppedSecond, one);
+});

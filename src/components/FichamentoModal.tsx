@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Book, FichamentoData, FichamentoItem, FichamentoSection } from '../types';
+import type { FichamentoMetaPatch } from '../lib/firestoreBooks';
 import { X, Plus, Trash2, FileText, Copy, Check, BookOpen, Pencil, Undo2, Download, ListTree, ChevronDown, type LucideIcon } from 'lucide-react';
 import {
   cleanSections,
@@ -22,13 +23,19 @@ import {
 import { quoteToPlainText } from '../utils/quoteText';
 import { copyFromQuoteField, copyShownQuotes, pasteIntoQuote, quoteFieldShortcut } from '../utils/quoteClipboard';
 import { QuoteText } from './QuoteText';
+import { OptionalBookDetails } from './OptionalBookDetails';
 
 interface FichamentoModalProps {
   book: Book | null;
+  books?: Book[];
   isOpen: boolean;
   onClose: () => void;
-  /** Returns the error, or the fichamento as stored (it may include quotes added on another device). */
-  onSave: (bookId: number, fichamento: FichamentoData) => Promise<{ error?: string; saved?: FichamentoData }>;
+  /** Returns the error, or the fichamento and optional translator/notes metadata as stored. */
+  onSave: (
+    bookId: number,
+    fichamento: FichamentoData | undefined,
+    meta?: FichamentoMetaPatch
+  ) => Promise<{ error?: string; saved?: FichamentoData; savedMeta?: FichamentoMetaPatch }>;
   /** Shown above the quotes, e.g. after merging edits made on another device. */
   notice?: string;
 }
@@ -115,15 +122,23 @@ function IconAction({ icon: Icon, title, danger = false, onClick }: {
   );
 }
 
+const EMPTY_BOOKS: Book[] = [];
+
 export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   book,
+  books = EMPTY_BOOKS,
   isOpen,
   onClose,
   onSave,
   notice,
 }) => {
+  const modalId = useId();
   const [reference, setReference] = useState('');
   const [publishedReference, setPublishedReference] = useState('');
+  const [translator, setTranslator] = useState('');
+  const [publishedTranslator, setPublishedTranslator] = useState('');
+  const [notes, setNotes] = useState('');
+  const [publishedNotes, setPublishedNotes] = useState('');
   const [items, setItems] = useState<FichamentoItem[]>([]);
   // Table of contents of collections (stories, essays); quotes are grouped by text through their page.
   const [sections, setSections] = useState<FichamentoSection[]>([]);
@@ -147,6 +162,8 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     if (!book || !isOpen) return;
     const saved = loadPublishedItems(book.fichamento?.items);
     const savedReference = book.fichamento?.reference || getDefaultReference(book);
+    const savedTranslator = book.translator || '';
+    const savedNotes = book.notes || '';
     const first = saved.length ? null : createEmptyItem();
     const savedSections = cleanSections(book.fichamento?.sections || []);
     setSections(savedSections);
@@ -154,6 +171,10 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     setSummaryOpen(false);
     setReference(savedReference);
     setPublishedReference(savedReference);
+    setTranslator(savedTranslator);
+    setPublishedTranslator(savedTranslator);
+    setNotes(savedNotes);
+    setPublishedNotes(savedNotes);
     setPublished(new Map(saved.map((item) => [item.id, item])));
     setItems(first ? [first] : saved);
     setEditing(new Set());
@@ -168,6 +189,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         shortcuts.current.close();
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -182,10 +204,16 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   useEffect(() => () => window.clearTimeout(publishedTimer.current), []);
 
   const referenceChanged = reference.trim() !== publishedReference.trim();
+  const translatorChanged = translator.trim() !== publishedTranslator.trim();
+  const notesChanged = notes.trim() !== publishedNotes.trim();
   const sectionsChanged = JSON.stringify(cleanSections(sections)) !== publishedSections;
   const pending = useMemo(
-    () => summarize(items, published, removed, referenceChanged).pending + (sectionsChanged ? 1 : 0),
-    [items, published, removed, referenceChanged, sectionsChanged]
+    () =>
+      summarize(items, published, removed, referenceChanged).pending +
+      (sectionsChanged ? 1 : 0) +
+      (translatorChanged ? 1 : 0) +
+      (notesChanged ? 1 : 0),
+    [items, published, removed, referenceChanged, sectionsChanged, translatorChanged, notesChanged]
   );
 
   if (!isOpen || !book) return null;
@@ -264,30 +292,57 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     const finalItems = itemsToPublish(items, removed);
     const finalReference = reference.trim();
     const finalSections = cleanSections(sections);
+    const metaPatch: FichamentoMetaPatch = {};
+    if (translatorChanged) metaPatch.translator = translator.trim() || undefined;
+    if (notesChanged) metaPatch.notes = notes.trim() || undefined;
+    const hasMetaChange = 'translator' in metaPatch || 'notes' in metaPatch;
+    const hasFichamentoEdit =
+      Boolean(book.fichamento) ||
+      finalItems.length > 0 ||
+      finalSections.length > 0 ||
+      referenceChanged;
+    const nextFichamento: FichamentoData | undefined = hasFichamentoEdit
+      ? {
+          reference: finalReference,
+          items: finalItems,
+          ...(finalSections.length ? { sections: finalSections } : {}),
+        }
+      : undefined;
+
     setIsSaving(true);
     setSaveError('');
     try {
-      const { error, saved } = await onSave(book.id, {
-        reference: finalReference,
-        items: finalItems,
-        ...(finalSections.length ? { sections: finalSections } : {}),
-      });
+      const { error, saved, savedMeta } = await onSave(
+        book.id,
+        nextFichamento,
+        hasMetaChange ? metaPatch : undefined
+      );
       if (error) {
         setSaveError(error);
         return;
       }
-      const storedItems = saved ? loadPublishedItems(saved.items) : finalItems;
-      const storedSections = saved ? cleanSections(saved.sections || []) : finalSections;
-      const storedReference = saved?.reference ?? finalReference;
-      setPublished(new Map(storedItems.map((item) => [item.id, item])));
-      setPublishedReference(storedReference);
-      setSections(storedSections);
-      setPublishedSections(JSON.stringify(storedSections));
-      setReference(storedReference);
-      setItems(storedItems);
-      setEditing(new Set());
-      setRemoved(new Set());
-      setFocusRequest(null);
+      if (nextFichamento !== undefined) {
+        const storedItems = saved ? loadPublishedItems(saved.items) : finalItems;
+        const storedSections = saved ? cleanSections(saved.sections || []) : finalSections;
+        const storedReference = saved?.reference ?? finalReference;
+        setPublished(new Map(storedItems.map((item) => [item.id, item])));
+        setPublishedReference(storedReference);
+        setSections(storedSections);
+        setPublishedSections(JSON.stringify(storedSections));
+        setReference(storedReference);
+        setItems(storedItems.length ? storedItems : [createEmptyItem()]);
+        setEditing(new Set());
+        setRemoved(new Set());
+        setFocusRequest(null);
+      }
+      const storedTranslator =
+        savedMeta && 'translator' in savedMeta ? (savedMeta.translator || '') : translator.trim();
+      const storedNotes =
+        savedMeta && 'notes' in savedMeta ? (savedMeta.notes || '') : notes.trim();
+      setTranslator(storedTranslator);
+      setPublishedTranslator(storedTranslator);
+      setNotes(storedNotes);
+      setPublishedNotes(storedNotes);
       setJustPublished(true);
       window.clearTimeout(publishedTimer.current);
       publishedTimer.current = window.setTimeout(() => setJustPublished(false), 2500);
@@ -530,7 +585,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setReference(getDefaultReference(book))}
+                  onClick={() => setReference(getDefaultReference({ ...book, translator }))}
                   className="text-[11px] text-stone-400 hover:text-amber-300 underline cursor-pointer"
                 >
                   Restaurar padrão
@@ -545,6 +600,18 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
                 className="w-full px-3.5 py-2 bg-stone-950 border border-stone-800 rounded-lg text-sm text-stone-200 placeholder-stone-600 focus:outline-none focus:border-amber-500/60 font-mono transition-colors"
               />
             </div>
+
+            <OptionalBookDetails
+              baseId={`${modalId}-optional`}
+              translator={translator}
+              onTranslatorChange={setTranslator}
+              notes={notes}
+              onNotesChange={setNotes}
+              books={books}
+              resetKey={`${isOpen}-${book.id}`}
+              inputClassName="!bg-stone-950 !border-stone-800 !text-xs sm:!text-sm !text-stone-100 !placeholder-stone-600"
+              labelClassName="text-stone-300"
+            />
 
             {/* Sumário: texts of a collection, each starting at a page */}
             <div className="space-y-2">

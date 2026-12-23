@@ -119,3 +119,57 @@ export async function imageToCoverBlob(blob: Blob): Promise<Blob> {
     return encoded;
   } finally { URL.revokeObjectURL(objectUrl); }
 }
+
+export interface CoverSlots {
+  coverUrl: string;
+  coverFallback?: string;
+  secondCoverUrl: string;
+  secondCoverFallback?: string;
+}
+
+/** Attaches a prepared cover into slot 1 if empty, otherwise into slot 2 if empty, else replaces slot 1. */
+export function attachCoverSlot(
+  current: CoverSlots,
+  next: { coverUrl: string; coverFallback?: string },
+): CoverSlots {
+  const hasFirst = Boolean(current.coverUrl.trim());
+  const hasSecond = Boolean(current.secondCoverUrl.trim());
+  if (hasFirst && !hasSecond) {
+    return {
+      ...current,
+      secondCoverUrl: next.coverUrl,
+      secondCoverFallback: next.coverFallback,
+    };
+  }
+  return {
+    ...current,
+    coverUrl: next.coverUrl,
+    coverFallback: next.coverFallback,
+  };
+}
+
+/** Removes slot 1 (promoting slot 2 to slot 1 if present) or clears slot 2. */
+export function removeCoverSlot(current: CoverSlots, slot: 1 | 2): CoverSlots {
+  if (slot === 2) {
+    return { ...current, secondCoverUrl: '', secondCoverFallback: undefined };
+  }
+  if (current.secondCoverUrl.trim()) {
+    return {
+      coverUrl: current.secondCoverUrl,
+      coverFallback: current.secondCoverFallback,
+      secondCoverUrl: '',
+      secondCoverFallback: undefined,
+    };
+  }
+  return { ...current, coverUrl: '', coverFallback: undefined };
+}
+
+/** Swaps slot 1 and slot 2 covers along with their embedded fallbacks. */
+export function swapCoverSlots(current: CoverSlots): CoverSlots {
+  return {
+    coverUrl: current.secondCoverUrl,
+    coverFallback: current.secondCoverFallback,
+    secondCoverUrl: current.coverUrl,
+    secondCoverFallback: current.coverFallback,
+  };
+}

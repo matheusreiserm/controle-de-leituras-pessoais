@@ -2,7 +2,6 @@ import React, { useState, useEffect, useId, useMemo } from 'react';
 import { CoverInput } from './CoverInput';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
-import { OptionalBookDetails } from './OptionalBookDetails';
 import { Book, FormatType, LanguageType, MonthName } from '../types';
 import {
   MONTHS_LIST,
@@ -49,8 +48,6 @@ export const BookModal: React.FC<BookModalProps> = ({
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
-  const [translator, setTranslator] = useState('');
-  const [notes, setNotes] = useState('');
   const [readingYear, setReadingYear] = useState<number>(getCurrentYear());
   const [year, setYear] = useState<number>(0);
   const [pages, setPages] = useState<number>(0);
@@ -65,7 +62,6 @@ export const BookModal: React.FC<BookModalProps> = ({
   const [coverPending, setCoverPending] = useState(false);
   const [secondCoverUrl, setSecondCoverUrl] = useState('');
   const [secondCoverFallback, setSecondCoverFallback] = useState<string | undefined>(undefined);
-  const [secondCoverPending, setSecondCoverPending] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -76,8 +72,6 @@ export const BookModal: React.FC<BookModalProps> = ({
       setReadingYear(initialData.readingYear || getCurrentYear());
       setTitle(initialData.title);
       setAuthor(initialData.author);
-      setTranslator(initialData.translator || '');
-      setNotes(initialData.notes || '');
       setYear(initialData.year);
       setPages(initialData.pages);
       setMonth(initialData.month || getCurrentMonthName());
@@ -94,14 +88,11 @@ export const BookModal: React.FC<BookModalProps> = ({
       setCoverFallback(initialData.coverFallback);
       setSecondCoverUrl(initialData.secondCoverUrl || '');
       setSecondCoverFallback(initialData.secondCoverFallback);
-      setSecondCoverPending(false);
     } else {
       // New book: reading in the current month; publication year and pages stay empty until typed.
       setReadingYear(getCurrentYear());
       setTitle('');
       setAuthor('');
-      setTranslator('');
-      setNotes('');
       setYear(0);
       setPages(0);
       setMonth(getCurrentMonthName());
@@ -113,7 +104,6 @@ export const BookModal: React.FC<BookModalProps> = ({
       setCoverFallback(undefined);
       setSecondCoverUrl('');
       setSecondCoverFallback(undefined);
-      setSecondCoverPending(false);
     }
   }, [initialData, isOpen]);
 
@@ -180,7 +170,7 @@ export const BookModal: React.FC<BookModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !author.trim() || isSaving || coverPending || secondCoverPending) return;
+    if (!title.trim() || !author.trim() || isSaving || coverPending) return;
 
     const canonical = canonicalCountry(nationality);
     const continent = getCountryContinent(canonical);
@@ -193,8 +183,6 @@ export const BookModal: React.FC<BookModalProps> = ({
         readingYear: Number(readingYear) || getCurrentYear(),
         title: title.trim(),
         author: author.trim(),
-        translator: translator.trim() || undefined,
-        notes: notes.trim() || undefined,
         year: Number(year) || 0,
         pages: Number(pages) || 0,
         month,
@@ -307,20 +295,6 @@ export const BookModal: React.FC<BookModalProps> = ({
             />
           </div>
         </div>
-
-        <OptionalBookDetails
-          baseId={`${formId}-optional`}
-          translator={translator}
-          onTranslatorChange={setTranslator}
-          notes={notes}
-          onNotesChange={setNotes}
-          secondCoverUrl={secondCoverUrl}
-          onSecondCoverUrlChange={setSecondCoverUrl}
-          onSecondCoverFallbackChange={setSecondCoverFallback}
-          onSecondCoverPendingChange={setSecondCoverPending}
-          books={allBooks}
-          resetKey={`${isOpen}-${initialData?.id ?? 'new'}`}
-        />
 
         {/* Reading Year, Month, Publication Year, Pages */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -529,8 +503,13 @@ export const BookModal: React.FC<BookModalProps> = ({
 
         <CoverInput
           value={coverUrl}
+          fallbackValue={coverFallback}
           onChange={setCoverUrl}
           onFallbackChange={setCoverFallback}
+          secondValue={secondCoverUrl}
+          secondFallbackValue={secondCoverFallback}
+          onSecondChange={setSecondCoverUrl}
+          onSecondFallbackChange={setSecondCoverFallback}
           onPendingChange={setCoverPending}
         />
 
@@ -545,7 +524,7 @@ export const BookModal: React.FC<BookModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={isSaving || coverPending || secondCoverPending}
+            disabled={isSaving || coverPending}
             className="flex items-center gap-2 px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold shadow transition-all cursor-pointer disabled:opacity-50"
           >
             <Save size={15} />
