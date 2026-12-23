@@ -93,3 +93,75 @@ test('getPreferredCover respects activeCover only when both covers are present',
   assert.equal(getPreferredCover({ coverUrl: '', secondCoverUrl: 'b', activeCover: 1 }), 2);
   assert.equal(getPreferredCover({}), 1);
 });
+
+test('replaceCoverSlot updates only the requested cover slot', async () => {
+  const { replaceCoverSlot } = await import('../src/utils/covers');
+  const initial = {
+    coverUrl: 'data:image/webp;base64,MQ==',
+    coverFallback: undefined,
+    secondCoverUrl: 'data:image/webp;base64,Mg==',
+    secondCoverFallback: undefined,
+  };
+
+  assert.deepEqual(
+    replaceCoverSlot(initial, 1, {
+      coverUrl: 'https://lh3.googleusercontent.com/d/one=w1000',
+      coverFallback: 'data:image/webp;base64,MQ==',
+    }),
+    {
+      coverUrl: 'https://lh3.googleusercontent.com/d/one=w1000',
+      coverFallback: 'data:image/webp;base64,MQ==',
+      secondCoverUrl: 'data:image/webp;base64,Mg==',
+      secondCoverFallback: undefined,
+    },
+  );
+
+  assert.deepEqual(
+    replaceCoverSlot(initial, 2, {
+      coverUrl: 'https://lh3.googleusercontent.com/d/two=w1000',
+      coverFallback: 'data:image/webp;base64,Mg==',
+    }),
+    {
+      coverUrl: 'data:image/webp;base64,MQ==',
+      coverFallback: undefined,
+      secondCoverUrl: 'https://lh3.googleusercontent.com/d/two=w1000',
+      secondCoverFallback: 'data:image/webp;base64,Mg==',
+    },
+  );
+});
+
+test('formatDriveCoverError returns friendly Portuguese messages without raw Firebase popup codes', async () => {
+  const { formatDriveCoverError } = await import('../src/utils/covers');
+
+  const blockedByCode = Object.assign(new Error('Firebase: Error (auth/popup-blocked).'), {
+    code: 'auth/popup-blocked',
+  });
+  assert.equal(
+    formatDriveCoverError(blockedByCode),
+    'A capa foi salva em tamanho reduzido porque o navegador bloqueou a janela de autorização do Google Drive.',
+  );
+  assert.equal(
+    formatDriveCoverError(new Error('Firebase: Error (auth/popup-blocked).')),
+    'A capa foi salva em tamanho reduzido porque o navegador bloqueou a janela de autorização do Google Drive.',
+  );
+
+  const closedByCode = Object.assign(new Error('closed'), { code: 'auth/popup-closed-by-user' });
+  assert.equal(
+    formatDriveCoverError(closedByCode),
+    'A capa foi salva em tamanho reduzido porque a autorização do Google Drive foi cancelada.',
+  );
+  assert.equal(
+    formatDriveCoverError(new Error('Firebase: Error (auth/cancelled-popup-request).')),
+    'A capa foi salva em tamanho reduzido porque a autorização do Google Drive foi cancelada.',
+  );
+
+  assert.equal(
+    formatDriveCoverError(new Error('Sem conexão.')),
+    'A capa foi salva em tamanho reduzido; o envio para o Drive falhou. Sem conexão.',
+  );
+  assert.equal(
+    formatDriveCoverError('unexpected'),
+    'A capa foi salva em tamanho reduzido; o envio para o Drive falhou.',
+  );
+});
+
