@@ -27,12 +27,14 @@ export interface FichamentoItem {
   sectionId?: string; // Text of the table of contents chosen by hand; otherwise found by page
 }
 
+export type SectionStartPage = number | string;
+
 /** One text of a collection (story, essay...), from the book's table of contents. */
 export interface FichamentoSection {
   id: string;
   title: string;
-  author?: string;   // When the text is by someone other than the book's author
-  startPage: number; // Page where the text begins
+  author?: string;             // When the text is by someone other than the book's author
+  startPage: SectionStartPage; // Page where the text begins: Arabic number (e.g. 17) or Roman numeral (e.g. "vii", "XIV")
 }
 
 export interface FichamentoData {

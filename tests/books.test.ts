@@ -191,4 +191,37 @@ test('validateBackupPayload preserves trimmed per-quote translation and omits bl
   assert.equal('translation' in (items?.[1] ?? {}), false);
 });
 
+test('validateBackupPayload preserves Roman numeral section startPage and normalizes prefixes/invalids', () => {
+  const raw = [
+    {
+      ...INITIAL_BOOKS[0],
+      id: 402,
+      fichamento: {
+        reference: 'REF',
+        items: [],
+        sections: [
+          { id: 's1', title: 'Prefácio', startPage: 'vii' },
+          { id: 's2', title: 'Introdução', startPage: '  XIV  ' },
+          { id: 's3', title: 'Nota', startPage: 'p. ix' },
+          { id: 's4', title: 'Capítulo 1', startPage: 17 },
+          { id: 's5', title: 'Inválido', startPage: 'abc' },
+        ],
+      },
+    },
+  ];
+  const restored = validateBackupPayload(JSON.parse(JSON.stringify(raw)));
+  assert.equal(restored.isValid, true, restored.error);
+  assert.deepEqual(
+    restored.books?.[0].fichamento?.sections?.map((s) => [s.id, s.startPage]),
+    [
+      ['s1', 'vii'],
+      ['s2', 'XIV'],
+      ['s3', 'ix'],
+      ['s4', 17],
+      ['s5', 0],
+    ],
+  );
+});
+
+
 

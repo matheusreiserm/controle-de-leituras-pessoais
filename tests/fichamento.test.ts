@@ -513,4 +513,162 @@ test('per-quote translation is tracked in content, status, publish, load, merge,
   assert.doesNotMatch(html, /\\?___/);
 });
 
+test('Roman numerals sort strictly before Arabic pages in Sumário, Citações, exports and merge', async () => {
+  const {
+    cleanSections,
+    formatFichamentoClipboardHtml,
+    formatFichamentoHtml,
+    formatFichamentoMarkdown,
+    groupBySection,
+    mergeFichamento,
+    nextSectionStartPage,
+    parsePagePosition,
+    parseRoman,
+    sectionOf,
+    sectionPageLabel,
+    sortSections,
+    toRoman,
+  } = await import('../src/utils/fichamento');
+
+  // Strict canonical Roman parsing & formatting
+  assert.equal(parseRoman(''), undefined);
+  assert.equal(parseRoman('vii'), 7);
+  assert.equal(parseRoman('XIV'), 14);
+  assert.equal(parseRoman('mcmxcix'), 1999);
+  assert.equal(parseRoman('iiii'), undefined);
+  assert.equal(parseRoman('ic'), undefined);
+  assert.equal(toRoman(8), 'viii');
+  assert.equal(toRoman(15, true), 'XV');
+  assert.equal(toRoman(0), '');
+  assert.equal(nextSectionStartPage('vii'), 'viii');
+  assert.equal(nextSectionStartPage('XIV'), 'XV');
+  assert.equal(nextSectionStartPage(17), 18);
+  assert.equal(nextSectionStartPage('mmmcmxcix'), 1);
+
+  // Page labels
+  assert.equal(pageLabel('vii'), 'p. vii');
+  assert.equal(pageLabel('XIV'), 'p. XIV');
+  assert.equal(pageLabel('vii-ix'), 'p. vii-ix');
+  assert.equal(pageLabel('xix-2'), 'p. xix-2');
+  assert.equal(pageLabel('p. xiv'), 'p. xiv');
+  assert.equal(pageLabel('Prefácio'), 'Prefácio');
+  assert.equal(sectionPageLabel('vii'), 'p. vii');
+  assert.equal(sectionPageLabel('XIV'), 'p. XIV');
+  assert.equal(sectionPageLabel(17), 'p. 17');
+  assert.equal(sectionPageLabel(''), '');
+
+  // parsePagePosition & firstPage avoid false positives on words/abbreviations
+  assert.deepEqual(parsePagePosition('vii'), { kind: 'roman', value: 7 });
+  assert.deepEqual(parsePagePosition('XIV'), { kind: 'roman', value: 14 });
+  assert.deepEqual(parsePagePosition('vii-ix'), { kind: 'roman', value: 7 });
+  assert.deepEqual(parsePagePosition('p. xiv'), { kind: 'roman', value: 14 });
+  assert.deepEqual(parsePagePosition('pp. ix-xi'), { kind: 'roman', value: 9 });
+  assert.deepEqual(parsePagePosition('vol. II, p. 45'), { kind: 'arabic', value: 45 });
+  assert.deepEqual(parsePagePosition('vol. 2, p. xiv'), { kind: 'roman', value: 14 });
+  assert.equal(parsePagePosition("l'avant-propos"), undefined);
+  assert.equal(parsePagePosition('Prefácio'), undefined);
+  assert.deepEqual(parsePagePosition('v. 2'), { kind: 'arabic', value: 2 });
+  assert.deepEqual(parsePagePosition('cap. III'), { kind: 'roman', value: 3 });
+  assert.equal(firstPage('p. xiv'), 14);
+  assert.equal(firstPage('cap. III'), 3);
+
+  // Ordering: legacy 0 → Roman (i, vii, xiv, xxv) → Arabic (1, 17, 39)
+  const sections = cleanSections([
+    { id: 'a39', title: 'Posfácio', startPage: '39' },
+    { id: 'r25', title: 'Nota editorial', startPage: 'xxv' },
+    { id: 'a17', title: 'Capítulo II', startPage: 17 },
+    { id: 'r14', title: 'Introdução', startPage: 'p. XIV' },
+    { id: 'a1', title: 'Capítulo I', startPage: 1 },
+    { id: 'r1', title: 'Epígrafe', startPage: 'i' },
+    { id: 'r7', title: 'Prefácio', startPage: 'vii' },
+    { id: 'a0', title: 'Frontispício', startPage: 0 },
+  ]);
+  assert.deepEqual(
+    sections.map((s) => [s.id, s.startPage]),
+    [
+      ['a0', 0],
+      ['r1', 'i'],
+      ['r7', 'vii'],
+      ['r14', 'XIV'],
+      ['r25', 'xxv'],
+      ['a1', 1],
+      ['a17', 17],
+      ['a39', 39],
+    ],
+  );
+
+  // Roman quotes match Roman sections (never Arabic section 25), and Arabic quotes match Arabic sections
+  assert.equal(sectionOf({ page: 'iii' }, sections)?.id, 'r1');
+  assert.equal(sectionOf({ page: 'ix-xi' }, sections)?.id, 'r7');
+  assert.equal(sectionOf({ page: 'p. XIV' }, sections)?.id, 'r14');
+  assert.equal(sectionOf({ page: 'xxv' }, sections)?.id, 'r25');
+  assert.equal(sectionOf({ page: '25' }, sections)?.id, 'a17');
+  assert.equal(sectionOf({ page: '1' }, sections)?.id, 'a1');
+
+  // Roman quotes against an Arabic-only Sumário stay loose before section 1
+  const arabicOnly = [{ id: 's1', title: 'Texto', startPage: 1 }];
+  assert.equal(sectionOf({ page: 'vii' }, arabicOnly), undefined);
+  assert.deepEqual(
+    groupBySection(
+      [
+        { id: 'q-a', page: '5', text: 'Corpo.' },
+        { id: 'q-r', page: 'vii', text: 'Intro.' },
+      ],
+      arabicOnly,
+    ).map((g) => [g.section?.id, g.items.map((i) => i.id)]),
+    [
+      [undefined, ['q-r']],
+      ['s1', ['q-a']],
+    ],
+  );
+
+  // Exports render Roman headers and labels before Arabic sections
+  const exportSections = sortSections([
+    { id: 'body', title: 'Obra', startPage: 1 },
+    { id: 'pref', title: 'Prefácio', startPage: 'vii' },
+  ]);
+  const exportItems = [
+    { id: 'i-body', page: '3', text: 'Primeiro capítulo.' },
+    { id: 'i-pref', page: 'ix-xi', text: 'Nota preliminar.' },
+  ];
+  const bookMeta = { title: 'Obra Exemplo', author: 'Autora' };
+
+  const txt = formatFichamentoText(bookMeta, '', exportItems, exportSections);
+  assert.match(txt, /== Prefácio \(p\. vii\) ==\n\n\[ix-xi\]\nNota preliminar\.\n\n== Obra \(p\. 1\) ==\n\n\[3\]\nPrimeiro capítulo\.\n\n$/);
+
+  const clip = formatFichamentoClipboardHtml(bookMeta, '', exportItems, exportSections);
+  assert.ok(clip.indexOf('== Prefácio (p. vii) ==') < clip.indexOf('[ix-xi]'));
+  assert.ok(clip.indexOf('[ix-xi]') < clip.indexOf('== Obra (p. 1) =='));
+
+  const md = formatFichamentoMarkdown(bookMeta, '', exportItems, exportSections);
+  assert.ok(md.indexOf('## Prefácio') < md.indexOf('### p. ix-xi'));
+  assert.ok(md.indexOf('### p. ix-xi') < md.indexOf('## Obra'));
+
+  const html = formatFichamentoHtml(bookMeta, '', exportItems, exportSections);
+  assert.ok(html.indexOf('<h2 class="text">Prefácio</h2>') < html.indexOf('<h3>p. ix-xi</h3>'));
+  assert.ok(html.indexOf('<h3>p. ix-xi</h3>') < html.indexOf('<h2 class="text">Obra</h2>'));
+
+  // mergeFichamento keeps Roman sections sorted strictly before Arabic sections
+  const merged = mergeFichamento(
+    { reference: 'REF', items: [], sections: [{ id: 'body', title: 'Obra', startPage: 1 }] },
+    { reference: 'REF', items: [], sections: [{ id: 'body', title: 'Obra', startPage: 1 }] },
+    {
+      reference: 'REF',
+      items: [],
+      sections: [
+        { id: 'body', title: 'Obra', startPage: 1 },
+        { id: 'intro', title: 'Introdução', startPage: 'vii' },
+      ],
+    },
+  );
+  assert.deepEqual(
+    merged.fichamento.sections?.map((s) => [s.id, s.startPage]),
+    [
+      ['intro', 'vii'],
+      ['body', 1],
+    ],
+  );
+});
+
+
 

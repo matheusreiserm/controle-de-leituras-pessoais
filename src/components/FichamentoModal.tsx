@@ -6,7 +6,9 @@ import {
   cleanSections,
   createEmptyItem,
   groupBySection,
+  nextSectionStartPage,
   sectionOf,
+  sectionPageLabel,
   sortSections,
   fichamentoFileName,
   formatFichamentoHtml,
@@ -285,7 +287,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const addSection = () => {
     const sorted = sortSections(sections);
     const last = sorted[sorted.length - 1];
-    setSections((prev) => [...prev, { id: createEmptyItem().id, title: '', startPage: last ? last.startPage + 1 : 1 }]);
+    setSections((prev) => [...prev, { id: createEmptyItem().id, title: '', startPage: last ? nextSectionStartPage(last.startPage) : 1 }]);
     setSummaryOpen(true);
   };
 
@@ -793,12 +795,11 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
                       {sections.map((section) => (
                         <div key={section.id} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                           <input
-                            type="number"
-                            min={0}
-                            value={section.startPage || ''}
-                            onChange={(e) => updateSection(section.id, { startPage: Number(e.target.value) || 0 })}
+                            type="text"
+                            value={section.startPage === 0 ? '' : String(section.startPage)}
+                            onChange={(e) => updateSection(section.id, { startPage: e.target.value })}
                             placeholder="Pág."
-                            aria-label="Página em que o texto começa"
+                            aria-label="Página em que o texto começa (ex: vii ou 15)"
                             className="w-20 rounded-md border border-stone-800 bg-stone-900 px-2 py-1.5 font-mono text-xs text-amber-300 placeholder-stone-600 focus:border-amber-500/60 focus:outline-none"
                           />
                           <input
@@ -846,7 +847,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
                     <div className="flex items-baseline gap-2 border-b border-amber-500/20 pb-1 pt-2">
                       <h4 className="font-serif text-base font-bold text-stone-100">{group.section.title}</h4>
                       {group.section.author && <span className="text-xs italic text-stone-400">{group.section.author}</span>}
-                      <span className="ml-auto font-mono text-[11px] text-stone-500">p. {group.section.startPage}</span>
+                      <span className="ml-auto font-mono text-[11px] text-stone-500">{sectionPageLabel(group.section.startPage)}</span>
                     </div>
                   )}
                   <ol className="space-y-3">{group.items.map((item) => renderItem(item, numbers.get(item.id) ?? 0))}</ol>
