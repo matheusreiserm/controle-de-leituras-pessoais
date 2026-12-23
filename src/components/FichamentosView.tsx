@@ -19,10 +19,11 @@ import { quoteToPlainText } from '../utils/quoteText';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
 import { OptionalBookDetails } from './OptionalBookDetails';
-import { CoverImage } from './CoverImage';
+import { SwipeableCover } from './SwipeableCover';
 import { CoverInput } from './CoverInput';
 import { CountryFlag } from './CountryFlag';
 import { QuoteText } from './QuoteText';
+import { getPreferredCover } from '../utils/covers';
 import {
   ArrowRightCircle,
   BookOpen,
@@ -33,7 +34,6 @@ import {
   Edit3,
   FileText,
   ListTree,
-  Maximize2,
   MessageSquareText,
   Plus,
   Quote,
@@ -55,6 +55,7 @@ export interface FichamentosViewProps {
   onPromoteToReading: (book: Book) => Promise<string | null>;
   onMarkAsRead: (book: Book) => void;
   onOpenCover: (book: Book) => void;
+  onSelectActiveCover?: (bookId: number, activeCover: 1 | 2) => void;
 }
 
 type OriginFilter = 'all' | 'readings' | 'standalone';
@@ -103,6 +104,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   onPromoteToReading,
   onMarkAsRead,
   onOpenCover,
+  onSelectActiveCover,
 }) => {
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
@@ -128,18 +130,8 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   const [coverPending, setCoverPending] = useState(false);
   const [secondCoverUrl, setSecondCoverUrl] = useState('');
   const [secondCoverFallback, setSecondCoverFallback] = useState<string | undefined>(undefined);
-  const [flippedCovers, setFlippedCovers] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
-
-  const toggleFlippedCover = (bookId: number) => {
-    setFlippedCovers((prev) => {
-      const next = new Set(prev);
-      if (next.has(bookId)) next.delete(bookId);
-      else next.add(bookId);
-      return next;
-    });
-  };
 
   const formId = useId();
   const headingId = `${formId}-heading`;
@@ -319,6 +311,11 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
           coverFallback: trimmedCover ? coverFallback : undefined,
           secondCoverUrl: trimmedSecondCover || undefined,
           secondCoverFallback: trimmedSecondCover ? secondCoverFallback : undefined,
+          activeCover: !trimmedSecondCover
+            ? undefined
+            : trimmedCover !== (editingBook.coverUrl || '').trim()
+              ? undefined
+              : editingBook.activeCover,
         };
         const error = await onUpdateStandaloneBook(updatedBook);
         if (error) {
@@ -716,8 +713,6 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
                       const sectionCount = (book.fichamento?.sections ?? []).length;
                       const firstQuote = getFirstQuoteWithText(book);
                       const isStandalone = book.status === 'fichamento';
-                      const hasSecondCover = Boolean(book.secondCoverUrl?.trim());
-                      const showingSecond = hasSecondCover && flippedCovers.has(book.id);
 
                       return (
                         <article
@@ -725,60 +720,51 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
                           className="bg-stone-50/70 dark:bg-stone-950/50 rounded-xl border border-stone-200/80 dark:border-stone-800 p-4 flex flex-col justify-between gap-3 hover:border-stone-300 dark:hover:border-stone-700 transition-colors"
                         >
                           <div className="flex gap-3.5 items-start">
-                            {/* Clickable Cover Thumbnail */}
-                            <div className="shrink-0 w-16 sm:w-20 self-start relative">
-                              <button
-                                type="button"
-                                onClick={() => onOpenCover(book)}
-                                title={`Ver capa de ${book.title}`}
-                                aria-label={`Ver capa destacada de ${book.title}`}
-                                className="block w-full rounded-md shadow-inner overflow-hidden border border-stone-300/40 dark:border-stone-700 relative cursor-pointer group/cover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                              >
-                                <CoverImage
-                                  src={showingSecond ? book.secondCoverUrl : book.coverUrl}
-                                  fallbackSrc={showingSecond ? book.secondCoverFallback : book.coverFallback}
-                                  alt={showingSecond ? `${book.title} (segunda capa)` : book.title}
-                                  className="block w-full h-auto"
-                                  fallback={
-                                    <div
-                                      className={`w-full h-24 sm:h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
-                                    >
-                                      <div className="text-[9px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
-                                        {book.title}
-                                      </div>
-                                      <div>
-                                        <div className="text-[8px] opacity-80 line-clamp-1 italic">
-                                          {book.author}
-                                        </div>
-                                        {book.year > 0 && (
-                                          <div className="text-[8px] font-mono mt-0.5 opacity-70">
-                                            {book.year}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  }
-                                />
-                                <div className="pointer-events-none absolute inset-0 bg-stone-950/50 opacity-0 group-hover/cover:opacity-100 transition-opacity flex items-center justify-center text-amber-300">
-                                  <Maximize2 size={15} className="drop-shadow-md" />
-                                </div>
-                              </button>
-
-                              {hasSecondCover && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleFlippedCover(book.id);
-                                  }}
-                                  title={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
-                                  aria-label={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
-                                  className="absolute bottom-1 right-1 z-10 px-1.5 py-0.5 rounded bg-stone-950/85 hover:bg-amber-500 text-amber-300 hover:text-on-accent border border-amber-500/40 text-[9px] font-mono font-bold leading-none shadow-sm transition-colors cursor-pointer"
+                            {/* Clickable & Swipeable Cover Thumbnail */}
+                            <SwipeableCover
+                              coverUrl={book.coverUrl}
+                              coverFallback={book.coverFallback}
+                              secondCoverUrl={book.secondCoverUrl}
+                              secondCoverFallback={book.secondCoverFallback}
+                              activeCover={getPreferredCover(book)}
+                              onSelectCover={
+                                onSelectActiveCover
+                                  ? (next) => onSelectActiveCover(book.id, next)
+                                  : undefined
+                              }
+                              title={book.title}
+                              onClick={() => onOpenCover(book)}
+                              wrapperClassName="shrink-0 w-16 sm:w-20 self-start"
+                              frameClassName="w-full rounded-md shadow-inner overflow-hidden border border-stone-300/40 dark:border-stone-700 relative group/cover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                              showHoverZoom
+                              hoverZoomSize={15}
+                              showDotsBelow
+                              titleAttr={
+                                book.secondCoverUrl?.trim()
+                                  ? `Ver capa de ${book.title} • Arraste para o lado para alternar`
+                                  : `Ver capa de ${book.title}`
+                              }
+                              ariaLabel={`Ver capa destacada de ${book.title}`}
+                              fallback={
+                                <div
+                                  className={`w-full h-24 sm:h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
                                 >
-                                  {showingSecond ? '2/2' : '1/2'}
-                                </button>
-                              )}
-                            </div>
+                                  <div className="text-[9px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
+                                    {book.title}
+                                  </div>
+                                  <div>
+                                    <div className="text-[8px] opacity-80 line-clamp-1 italic">
+                                      {book.author}
+                                    </div>
+                                    {book.year > 0 && (
+                                      <div className="text-[8px] font-mono mt-0.5 opacity-70">
+                                        {book.year}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              }
+                            />
 
                             {/* Book Info & Quote Snippet */}
                             <div className="min-w-0 flex-1 space-y-2">

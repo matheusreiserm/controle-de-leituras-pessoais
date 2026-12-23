@@ -37,6 +37,7 @@ interface MonthlyJournalViewProps {
   onDeleteBook?: (id: number) => void;
   onOpenCover?: (book: Book) => void;
   onOpenFichamento?: (book: Book) => void;
+  onSelectActiveCover?: (bookId: number, activeCover: 1 | 2) => void;
 }
 
 export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
@@ -48,6 +49,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
   onDeleteBook,
   onOpenCover,
   onOpenFichamento,
+  onSelectActiveCover,
 }) => {
   const filterId = useId();
   const [selectedMonth, setSelectedMonth] = useState<MonthName | 'Todos'>('Todos');
@@ -403,6 +405,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                   onDelete={onDeleteBook}
                   onOpenCover={onOpenCover}
                   onOpenFichamento={onOpenFichamento}
+                  onSelectActiveCover={onSelectActiveCover}
                 />
               ))}
             </div>
@@ -563,6 +566,7 @@ export const MonthlyJournalView: React.FC<MonthlyJournalViewProps> = ({
                       onDelete={onDeleteBook}
                       onOpenCover={onOpenCover}
                       onOpenFichamento={onOpenFichamento}
+                      onSelectActiveCover={onSelectActiveCover}
                     />
                   ))}
                 </div>

@@ -83,3 +83,13 @@ test('cover slot helpers attach seamlessly into slot 2, swap, and promote on rem
   const droppedSecond = removeCoverSlot(two, 2);
   assert.deepEqual(droppedSecond, one);
 });
+
+test('getPreferredCover respects activeCover only when both covers are present', async () => {
+  const { getPreferredCover } = await import('../src/utils/covers');
+  assert.equal(getPreferredCover({ coverUrl: 'a', activeCover: 2 }), 1);
+  assert.equal(getPreferredCover({ coverUrl: 'a', secondCoverUrl: 'b' }), 1);
+  assert.equal(getPreferredCover({ coverUrl: 'a', secondCoverUrl: 'b', activeCover: 1 }), 1);
+  assert.equal(getPreferredCover({ coverUrl: 'a', secondCoverUrl: 'b', activeCover: 2 }), 2);
+  assert.equal(getPreferredCover({ coverUrl: '', secondCoverUrl: 'b', activeCover: 1 }), 2);
+  assert.equal(getPreferredCover({}), 1);
+});

@@ -66,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="bg-stone-900 text-stone-100 border-b border-stone-800 sticky top-0 z-30 shadow-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+      <div className="max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8 py-3">
         {/* Top Row: Title + Year Selector + Stat Badges Summary */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-stone-800/80">
           <div>
