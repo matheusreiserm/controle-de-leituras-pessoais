@@ -1,4 +1,4 @@
-import type { Book, FichamentoData, FichamentoItem, FichamentoSection } from '../types';
+import type { Book, FichamentoData, FichamentoItem, FichamentoSection, SectionStartPage } from '../types';
 import { canonicalCountry, normalizeString } from './helpers';
 import { escapeHtml, quoteToHtml, quoteToMarkdown, quoteToPlainText } from './quoteText';
 
@@ -273,10 +273,13 @@ export function itemsToPublish(items: FichamentoItem[], removed: ReadonlySet<str
     });
 }
 
-/** "11" → "p. 11"; values that already say where they are ("p. 45", "2024, p. 15", "Kindle 120") stay as typed. */
+/** "11" → "p. 11", "vii-ix" → "p. vii-ix"; values that already say where they are ("p. 45", "p. xiv", "Kindle 120") stay as typed. */
 export function pageLabel(page: string): string {
   const value = page.trim();
-  return /^\d+(?:\s*[-–—,]\s*\d+)*$/.test(value) ? `p. ${value}` : value;
+  if (!value) return '';
+  const parts = value.split(/\s*[-–—,]\s*/);
+  const isBarePageList = parts.every((token) => /^\d+$/.test(token) || parseRoman(token) !== undefined);
+  return isBarePageList ? `p. ${value}` : value;
 }
 
 /** Quotes with text or translation, grouped by the table of contents, numbered in reading order across groups. */
@@ -307,7 +310,10 @@ export function formatFichamentoText(
   if (reference.trim()) output += `Referência: ${reference.trim()}\n`;
   output += `----------------------------------------\n\n`;
   for (const group of exportGroups(items, sections)) {
-    if (group.section) output += `== ${sectionHeading(group.section)} (p. ${group.section.startPage}) ==\n\n`;
+    if (group.section) {
+      const pageText = sectionPageLabel(group.section.startPage);
+      output += `== ${sectionHeading(group.section)}${pageText ? ` (${pageText})` : ''} ==\n\n`;
+    }
     for (const { item, raw } of group.items) {
       const mainText = quoteToPlainText(item.text.trim()).trim();
       const transText = quoteToPlainText((item.translation || '').trim()).trim();
@@ -331,7 +337,10 @@ export function formatFichamentoClipboardHtml(
   if (reference.trim()) lines.push(escapeHtml(`Referência: ${reference.trim()}`));
   lines.push('----------------------------------------', '');
   for (const group of exportGroups(items, sections)) {
-    if (group.section) lines.push(escapeHtml(`== ${sectionHeading(group.section)} (p. ${group.section.startPage}) ==`), '');
+    if (group.section) {
+      const pageText = sectionPageLabel(group.section.startPage);
+      lines.push(escapeHtml(`== ${sectionHeading(group.section)}${pageText ? ` (${pageText})` : ''} ==`), '');
+    }
     for (const { item, raw } of group.items) {
       const mainHtml = quoteToPlainText(item.text).trim() ? quoteToHtml(item.text.trim()) : '';
       const transHtml = quoteToPlainText(item.translation || '').trim() ? quoteToHtml((item.translation || '').trim()) : '';
@@ -426,16 +435,163 @@ export function fichamentoFileName(title: string): string {
 
 // ---- Sumário (collections of stories or essays) ----
 
-/** First page number in what was typed: "p. 45" → 45, "2024, p. 15" → 15, "12-13" → 12, "cap. 3" → 3. */
+const ROMAN_REGEX = /^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/i;
+const ROMAN_VALUES: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+const ROMAN_TABLE: ReadonlyArray<readonly [number, string]> = [
+  [1000, 'm'],
+  [900, 'cm'],
+  [500, 'd'],
+  [400, 'cd'],
+  [100, 'c'],
+  [90, 'xc'],
+  [50, 'l'],
+  [40, 'xl'],
+  [10, 'x'],
+  [9, 'ix'],
+  [5, 'v'],
+  [4, 'iv'],
+  [1, 'i'],
+];
+
+/** Strict canonical Roman numeral (1..3999), case-insensitive; returns undefined otherwise. */
+export function parseRoman(token: string): number | undefined {
+  const trimmed = token.trim();
+  if (!trimmed || !ROMAN_REGEX.test(trimmed)) return undefined;
+  const upper = trimmed.toUpperCase();
+  let total = 0;
+  for (let i = 0; i < upper.length; i++) {
+    const current = ROMAN_VALUES[upper[i]] ?? 0;
+    const next = ROMAN_VALUES[upper[i + 1]] ?? 0;
+    total += current < next ? -current : current;
+  }
+  return total > 0 ? total : undefined;
+}
+
+/** Converts an integer (1..3999) into a Roman numeral string. */
+export function toRoman(value: number, uppercase = false): string {
+  if (!Number.isFinite(value)) return '';
+  let remaining = Math.floor(value);
+  if (remaining < 1 || remaining > 3999) return '';
+  let out = '';
+  for (const [amount, symbol] of ROMAN_TABLE) {
+    while (remaining >= amount) {
+      out += symbol;
+      remaining -= amount;
+    }
+  }
+  return uppercase ? out.toUpperCase() : out;
+}
+
+export type PagePosition = { kind: 'roman'; value: number } | { kind: 'arabic'; value: number };
+
+function positionRank(position: PagePosition): number {
+  if (position.kind === 'arabic' && position.value === 0) return 0;
+  if (position.kind === 'roman') return 1;
+  return 2;
+}
+
+/** Total ordering: legacy 0 first, then all Roman numerals (i, ii, ...), then Arabic 1, 2, ... */
+export function comparePagePosition(left: PagePosition, right: PagePosition): number {
+  const rankDiff = positionRank(left) - positionRank(right);
+  return rankDiff !== 0 ? rankDiff : left.value - right.value;
+}
+
+/**
+ * First page position in what was typed:
+ * "p. 45" → arabic 45, "p. xiv" → roman 14, "vol. II, p. 45" → arabic 45,
+ * "vii-ix" → roman 7, "12-13" → arabic 12, "cap. III" → roman 3.
+ */
+export function parsePagePosition(page: string): PagePosition | undefined {
+  const explicit = page.match(/\bp(?:p\.?|[áa]g\.?|\.)?\s*(\d+|[ivxlcdm]+)(?![\p{L}\d])/iu);
+  if (explicit) {
+    const token = explicit[1];
+    if (/^\d+$/.test(token)) return { kind: 'arabic', value: Number(token) };
+    const roman = parseRoman(token);
+    if (roman !== undefined) return { kind: 'roman', value: roman };
+  }
+
+  const bareRoman = page.match(/^\s*([ivxlcdm]+)(?:\s*[-–—,]\s*(?:[ivxlcdm]+|\d+))*(?:\s*\([^)]*\))?\s*$/i);
+  if (bareRoman) {
+    const roman = parseRoman(bareRoman[1]);
+    if (roman !== undefined) return { kind: 'roman', value: roman };
+  }
+
+  const digits = page.match(/\d+/);
+  if (digits) return { kind: 'arabic', value: Number(digits[0]) };
+
+  const romanTokens = page.matchAll(/(?<![\p{L}\d'’])([ivxlcdm]+)(?![\p{L}\d'’\.])/giu);
+  for (const match of romanTokens) {
+    const roman = parseRoman(match[1]);
+    if (roman !== undefined) return { kind: 'roman', value: roman };
+  }
+  return undefined;
+}
+
+/** First page number in what was typed: "p. 45" → 45, "2024, p. 15" → 15, "12-13" → 12, "p. xiv" → 14. */
 export function firstPage(page: string): number | undefined {
-  const explicit = page.match(/\bp(?:p\.?|[áa]g\.?|\.)?\s*(\d+)/i);
-  if (explicit) return Number(explicit[1]);
-  const match = page.match(/\d+/);
-  return match ? Number(match[0]) : undefined;
+  return parsePagePosition(page)?.value;
+}
+
+function stripPagePrefix(value: string): string {
+  return value.trim().replace(/^p(?:p\.?|[áa]g\.?|\.)?\s*/i, '').trim();
+}
+
+export function parseSectionStartPage(startPage: SectionStartPage | null | undefined): PagePosition | undefined {
+  if (typeof startPage === 'number') {
+    return Number.isFinite(startPage) && startPage >= 0 ? { kind: 'arabic', value: Math.floor(startPage) } : undefined;
+  }
+  if (typeof startPage === 'string') {
+    const stripped = stripPagePrefix(startPage);
+    if (!stripped) return undefined;
+    if (/^\d+$/.test(stripped)) return { kind: 'arabic', value: Number(stripped) };
+    const roman = parseRoman(stripped);
+    if (roman !== undefined) return { kind: 'roman', value: roman };
+  }
+  return undefined;
+}
+
+/** Normalizes a section startPage: Arabic stored as non-negative integer, Roman preserved as string (case kept). */
+export function normalizeSectionStartPage(startPage: unknown): SectionStartPage {
+  if (typeof startPage === 'number') {
+    return Number.isFinite(startPage) && startPage >= 0 ? Math.floor(startPage) : 0;
+  }
+  if (typeof startPage === 'string') {
+    const stripped = stripPagePrefix(startPage);
+    if (!stripped) return 0;
+    if (/^\d+$/.test(stripped)) return Number(stripped);
+    if (parseRoman(stripped) !== undefined) return stripped;
+  }
+  return 0;
+}
+
+/** Suggests the next starting page after `previous`, preserving Roman casing when possible. */
+export function nextSectionStartPage(previous: SectionStartPage): SectionStartPage {
+  const parsed = parseSectionStartPage(previous);
+  if (!parsed) return 1;
+  if (parsed.kind === 'roman') {
+    if (parsed.value < 3999) {
+      const uppercase = typeof previous === 'string' && stripPagePrefix(previous) === stripPagePrefix(previous).toUpperCase();
+      return toRoman(parsed.value + 1, uppercase);
+    }
+    return 1;
+  }
+  return parsed.value + 1;
+}
+
+/** Display label for a section's starting page: 17 → "p. 17", "vii" → "p. vii", "XIV" → "p. XIV". */
+export function sectionPageLabel(startPage: SectionStartPage): string {
+  if (typeof startPage === 'number') return `p. ${startPage}`;
+  const trimmed = startPage.trim();
+  return trimmed ? pageLabel(trimmed) : '';
 }
 
 export function sortSections(sections: FichamentoSection[] | undefined): FichamentoSection[] {
-  return [...(sections || [])].sort((a, b) => a.startPage - b.startPage);
+  return [...(sections || [])].sort((a, b) =>
+    comparePagePosition(
+      parseSectionStartPage(a.startPage) ?? { kind: 'arabic', value: 0 },
+      parseSectionStartPage(b.startPage) ?? { kind: 'arabic', value: 0 },
+    )
+  );
 }
 
 /** Sections worth saving: titled, trimmed, in page order. */
@@ -446,7 +602,7 @@ export function cleanSections(sections: FichamentoSection[]): FichamentoSection[
       .map((section) => ({
         id: section.id,
         title: section.title.trim(),
-        startPage: Math.max(0, Math.floor(Number(section.startPage) || 0)),
+        startPage: normalizeSectionStartPage(section.startPage),
         ...(section.author?.trim() ? { author: section.author.trim() } : {}),
       }))
   );
@@ -459,10 +615,13 @@ export function sectionOf(item: Pick<FichamentoItem, 'page' | 'sectionId'>, sect
     const chosen = sorted.find((section) => section.id === item.sectionId);
     if (chosen) return chosen;
   }
-  const page = firstPage(item.page);
-  if (page === undefined) return undefined;
+  const page = parsePagePosition(item.page);
+  if (!page) return undefined;
   let found: FichamentoSection | undefined;
-  for (const section of sorted) if (section.startPage <= page) found = section;
+  for (const section of sorted) {
+    const start = parseSectionStartPage(section.startPage) ?? { kind: 'arabic', value: 0 };
+    if (comparePagePosition(start, page) <= 0) found = section;
+  }
   return found;
 }
 

@@ -1,5 +1,6 @@
 import { Book, ContinentType, FichamentoData, FormatType, LanguageType, MonthName } from '../types';
 import { MONTHS_LIST } from './helpers';
+import { normalizeSectionStartPage } from './fichamento';
 
 export const CURRENT_BACKUP_VERSION = '1.0.0';
 
@@ -181,7 +182,7 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
             .map((section: any) => ({
               id: section.id,
               title: section.title.trim(),
-              startPage: Number.isFinite(Number(section.startPage)) ? Number(section.startPage) : 0,
+              startPage: normalizeSectionStartPage(section.startPage),
               ...(typeof section.author === 'string' && section.author.trim() ? { author: section.author.trim() } : {}),
             }))
         : [];
