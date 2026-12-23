@@ -4,6 +4,7 @@ import {
   deleteField,
   getDocsFromServer,
   onSnapshot,
+  updateDoc,
   writeBatch,
   getDoc,
   runTransaction,
@@ -589,6 +590,24 @@ export async function updateBookFields(
       updated += chunk.length;
     }
     return updated;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Persists which cover (1 or 2) is shown by default for a book with two covers.
+ */
+export async function saveBookActiveCover(
+  userId: string,
+  bookId: number,
+  activeCover: 1 | 2
+): Promise<void> {
+  const path = `${getUserBooksPath(userId)}/${bookId}`;
+  try {
+    await updateDoc(bookRef(userId, bookId), {
+      activeCover: activeCover === 2 ? 2 : deleteField(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

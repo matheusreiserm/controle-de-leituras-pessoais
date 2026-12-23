@@ -20,6 +20,7 @@ const FIELD_LABELS: Record<string, string> = {
   coverFallback: 'capa',
   secondCoverUrl: 'segunda capa',
   secondCoverFallback: 'segunda capa',
+  activeCover: 'capa',
   genre: 'gênero',
   notes: 'comentários',
   status: 'situação',

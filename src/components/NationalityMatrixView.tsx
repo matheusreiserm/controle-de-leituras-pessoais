@@ -11,6 +11,7 @@ interface NationalityMatrixViewProps {
   onDeleteBook?: (id: number) => void;
   onOpenCover?: (book: Book) => void;
   onOpenFichamento?: (book: Book) => void;
+  onSelectActiveCover?: (bookId: number, activeCover: 1 | 2) => void;
 }
 
 const CONTINENT_TABS = [
@@ -28,6 +29,7 @@ export const NationalityMatrixView: React.FC<NationalityMatrixViewProps> = ({
   onDeleteBook,
   onOpenCover,
   onOpenFichamento,
+  onSelectActiveCover,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedContinent, setSelectedContinent] = useState<string>('Todos');
@@ -336,6 +338,7 @@ export const NationalityMatrixView: React.FC<NationalityMatrixViewProps> = ({
                                   onDelete={onDeleteBook}
                                   onOpenCover={onOpenCover}
                                   onOpenFichamento={onOpenFichamento}
+                                  onSelectActiveCover={onSelectActiveCover}
                                 />
                               ))}
                             </div>

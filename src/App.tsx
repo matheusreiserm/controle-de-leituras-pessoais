@@ -30,6 +30,7 @@ import {
   FichamentoMetaPatch,
   formatFirestoreErrorMessage,
   replaceUserBooks,
+  saveBookActiveCover,
   saveFichamento,
   saveReading,
   subscribeUserBooks,
@@ -604,6 +605,24 @@ export default function App() {
     setSelectedCoverBook(book);
   }, []);
 
+  const handleSelectActiveCover = useCallback(
+    (bookId: number, activeCover: 1 | 2) => {
+      const nextValue = activeCover === 2 ? 2 : undefined;
+      setBooks((prev) =>
+        prev.map((item) => (item.id === bookId ? { ...item, activeCover: nextValue } : item))
+      );
+      setSelectedCoverBook((prev) =>
+        prev && prev.id === bookId ? { ...prev, activeCover: nextValue } : prev
+      );
+      if (syncPhase === 'ready' && currentUser) {
+        void saveBookActiveCover(currentUser.uid, bookId, activeCover).catch((error) => {
+          console.warn('Não foi possível salvar a capa ativa na nuvem:', error);
+        });
+      }
+    },
+    [syncPhase, currentUser]
+  );
+
   // Auth Gate: Only allow matheusreiserm@gmail.com
   if (authLoading) {
     return (
@@ -643,7 +662,7 @@ export default function App() {
       />
 
       {(syncPhase === 'connecting' || syncPhase === 'offline' || syncPhase === 'migration-required' || saveState !== 'idle') && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+        <div className="max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8 pt-4">
           <div className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${
             saveState === 'error' || syncPhase === 'offline' || syncPhase === 'migration-required'
               ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
@@ -686,7 +705,7 @@ export default function App() {
       )}
 
       {/* Main View Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <ErrorBoundary resetKey={activeTab}>
         {activeTab === 'journal' && (
           <MonthlyJournalView
@@ -698,6 +717,7 @@ export default function App() {
             onDeleteBook={handleDeleteBook}
             onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
+            onSelectActiveCover={handleSelectActiveCover}
           />
         )}
 
@@ -710,6 +730,7 @@ export default function App() {
             onCompleteReading={handleCompleteReading}
             onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
+            onSelectActiveCover={handleSelectActiveCover}
           />
         )}
 
@@ -723,6 +744,7 @@ export default function App() {
             onPromoteToReading={handlePromoteToReading}
             onMarkAsRead={handleMarkAsRead}
             onOpenCover={handleOpenCover}
+            onSelectActiveCover={handleSelectActiveCover}
           />
         )}
 
@@ -740,6 +762,7 @@ export default function App() {
             onDeleteBook={handleDeleteBook}
             onOpenCover={handleOpenCover}
             onOpenFichamento={openFichamento}
+            onSelectActiveCover={handleSelectActiveCover}
           />
         )}
 
@@ -790,6 +813,7 @@ export default function App() {
           openFichamento(b);
         }}
         onEditBook={handleOpenEditModal}
+        onSelectActiveCover={handleSelectActiveCover}
       />
 
       {/* Fichamento Modal */}

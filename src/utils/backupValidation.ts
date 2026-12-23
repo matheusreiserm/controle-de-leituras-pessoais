@@ -228,6 +228,7 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
         item.secondCoverFallback.startsWith('data:image/')
           ? item.secondCoverFallback
           : undefined,
+      activeCover: secondCoverUrl && item.activeCover === 2 ? 2 : undefined,
       genre: typeof item.genre === 'string' && item.genre.trim() ? item.genre.trim() : undefined,
       dataSource: typeof item.dataSource === 'string' && item.dataSource.trim() ? item.dataSource.trim() : undefined,
       notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim() : undefined,

@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useId } from 'react';
 import { CoverInput } from './CoverInput';
-import { CoverImage } from './CoverImage';
+import { SwipeableCover } from './SwipeableCover';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
 import { Book, FormatType, LanguageType, MonthName } from '../types';
+import { getPreferredCover } from '../utils/covers';
 import {
   MONTHS_LIST,
   getCountryContinent,
@@ -32,7 +33,6 @@ import {
   Smartphone,
   HardDrive,
   Headphones,
-  Maximize2,
   CheckCircle2,
   MessageSquareText,
   X,
@@ -47,6 +47,7 @@ interface ReadingViewProps {
   onCompleteReading: (bookId: number, rating: number, month: MonthName, year: number) => void;
   onOpenCover: (book: Book) => void;
   onOpenFichamento: (book: Book) => void;
+  onSelectActiveCover?: (bookId: number, activeCover: 1 | 2) => void;
 }
 
 export const ReadingView: React.FC<ReadingViewProps> = ({
@@ -57,6 +58,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   onCompleteReading,
   onOpenCover,
   onOpenFichamento,
+  onSelectActiveCover,
 }) => {
   const baseId = useId();
   const readingBooks = useMemo(() => books.filter((b) => b.status === 'reading'), [books]);
@@ -75,16 +77,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const [completionRating, setCompletionRating] = useState<number>(5);
   const [completionMonth, setCompletionMonth] = useState<MonthName>(getCurrentMonthName());
   const [completionYear, setCompletionYear] = useState<number>(currentYear);
-  const [flippedCovers, setFlippedCovers] = useState<Set<number>>(() => new Set());
-
-  const toggleFlippedCover = (bookId: number) => {
-    setFlippedCovers((prev) => {
-      const next = new Set(prev);
-      if (next.has(bookId)) next.delete(bookId);
-      else next.add(bookId);
-      return next;
-    });
-  };
 
   // Add Reading Form state
   const [title, setTitle] = useState('');
@@ -309,8 +301,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             const fichamentoCount =
               book.fichamento?.items?.filter((i) => i.text.trim() || i.page.trim()).length || 0;
             const displayCountry = canonicalCountry(book.nationality);
-            const hasSecondCover = Boolean(book.secondCoverUrl?.trim());
-            const showingSecond = hasSecondCover && flippedCovers.has(book.id);
 
             return (
               <div
@@ -332,52 +322,41 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
                 {/* Main Body */}
                 <div className="p-3.5 flex gap-3 items-start flex-1">
-                  {/* Cover Thumbnail - Clickable */}
-                  <div
+                  {/* Cover Thumbnail - Clickable & Swipeable */}
+                  <SwipeableCover
+                    coverUrl={book.coverUrl}
+                    coverFallback={book.coverFallback}
+                    secondCoverUrl={book.secondCoverUrl}
+                    secondCoverFallback={book.secondCoverFallback}
+                    activeCover={getPreferredCover(book)}
+                    onSelectCover={
+                      onSelectActiveCover ? (next) => onSelectActiveCover(book.id, next) : undefined
+                    }
+                    title={book.title}
                     onClick={() => onOpenCover(book)}
-                    className="shrink-0 w-20 self-start rounded-md shadow-inner overflow-hidden border border-stone-300/40 dark:border-stone-700 relative group-hover:scale-102 transition-transform cursor-pointer group/cover"
-                    title="Clique para ver a capa destacada ou abrir o fichamento"
-                  >
-                    <CoverImage
-                      src={showingSecond ? book.secondCoverUrl : book.coverUrl}
-                      fallbackSrc={showingSecond ? book.secondCoverFallback : book.coverFallback}
-                      alt={showingSecond ? `${book.title} (segunda capa)` : book.title}
-                      className="block w-full h-auto"
-                      fallback={
-                        <div
-                          className={`w-full h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
-                        >
-                          <div className="text-[10px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
-                            {book.title}
-                          </div>
-                          <div>
-                            <div className="text-[9px] opacity-80 line-clamp-1 italic">{book.author}</div>
-                            <div className="text-[8px] font-mono mt-1 opacity-70">{book.year}</div>
-                          </div>
-                        </div>
-                      }
-                    />
-
-                    {/* Hover Overlay */}
-                    <div className="pointer-events-none absolute inset-0 bg-stone-950/50 opacity-0 group-hover/cover:opacity-100 transition-opacity flex items-center justify-center text-amber-300">
-                      <Maximize2 size={16} className="drop-shadow-md" />
-                    </div>
-
-                    {hasSecondCover && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFlippedCover(book.id);
-                        }}
-                        title={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
-                        aria-label={showingSecond ? 'Mostrar capa 1' : 'Mostrar capa 2'}
-                        className="absolute bottom-1 right-1 z-10 px-1.5 py-0.5 rounded bg-stone-950/85 hover:bg-amber-500 text-amber-300 hover:text-on-accent border border-amber-500/40 text-[9px] font-mono font-bold leading-none shadow-sm transition-colors cursor-pointer"
+                    wrapperClassName="shrink-0 w-20 self-start"
+                    frameClassName="w-full rounded-md shadow-inner overflow-hidden border border-stone-300/40 dark:border-stone-700 relative group-hover:scale-102 transition-transform group/cover"
+                    showHoverZoom
+                    showDotsBelow
+                    titleAttr={
+                      book.secondCoverUrl?.trim()
+                        ? 'Clique para ampliar • Arraste para o lado para alternar a capa'
+                        : 'Clique para ver a capa destacada ou abrir o fichamento'
+                    }
+                    fallback={
+                      <div
+                        className={`w-full h-28 bg-gradient-to-br ${coverBg} p-2 flex flex-col justify-between select-none text-left`}
                       >
-                        {showingSecond ? '2/2' : '1/2'}
-                      </button>
-                    )}
-                  </div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider line-clamp-2 leading-tight opacity-90">
+                          {book.title}
+                        </div>
+                        <div>
+                          <div className="text-[9px] opacity-80 line-clamp-1 italic">{book.author}</div>
+                          <div className="text-[8px] font-mono mt-1 opacity-70">{book.year}</div>
+                        </div>
+                      </div>
+                    }
+                  />
 
                   {/* Info */}
                   <div className="flex-1 min-w-0 flex flex-col justify-between min-h-[7rem] space-y-1.5">

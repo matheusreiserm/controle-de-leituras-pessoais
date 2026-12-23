@@ -25,6 +25,7 @@ export function CoverImage({ src, fallbackSrc, alt, className = '', fallback }: 
       alt={alt}
       loading="lazy"
       decoding="async"
+      draggable={false}
       referrerPolicy="no-referrer"
       onError={() => setFailures((count) => count + 1)}
       className={className}

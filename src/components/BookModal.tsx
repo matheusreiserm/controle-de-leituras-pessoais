@@ -195,6 +195,11 @@ export const BookModal: React.FC<BookModalProps> = ({
         coverFallback: coverUrl.trim() ? coverFallback : undefined,
         secondCoverUrl: secondCoverUrl.trim() || undefined,
         secondCoverFallback: secondCoverUrl.trim() ? secondCoverFallback : undefined,
+        activeCover: !secondCoverUrl.trim()
+          ? undefined
+          : coverUrl.trim() !== (initialData?.coverUrl || '').trim()
+            ? undefined
+            : initialData?.activeCover,
       });
       if (error) {
         setSaveError(error);

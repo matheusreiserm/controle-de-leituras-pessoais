@@ -1,9 +1,10 @@
 import React, { useEffect, useId, useState } from 'react';
-import { CoverImage } from './CoverImage';
+import { SwipeableCover } from './SwipeableCover';
 import { Modal } from './Modal';
 import { Book } from '../types';
 import { StarRating } from './StarRating';
 import { CountryFlag } from './CountryFlag';
+import { getPreferredCover } from '../utils/covers';
 import { canonicalCountry, getCoverGradient, getContinentColors } from '../utils/helpers';
 import {
   X,
@@ -23,6 +24,7 @@ interface CoverHighlightModalProps {
   onClose: () => void;
   onOpenFichamento: (book: Book) => void;
   onEditBook?: (book: Book) => void;
+  onSelectActiveCover?: (bookId: number, activeCover: 1 | 2) => void;
 }
 
 export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
@@ -31,14 +33,20 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
   onClose,
   onOpenFichamento,
   onEditBook,
+  onSelectActiveCover,
 }) => {
   const headingId = useId();
   const [activeCover, setActiveCover] = useState<1 | 2>(1);
 
   useEffect(() => {
     if (!book) return;
-    setActiveCover(!book.coverUrl?.trim() && book.secondCoverUrl?.trim() ? 2 : 1);
-  }, [book?.id, isOpen]);
+    setActiveCover(getPreferredCover(book));
+  }, [book?.id, book?.activeCover, isOpen]);
+
+  const handleSelectCover = (next: 1 | 2) => {
+    setActiveCover(next);
+    if (book) onSelectActiveCover?.(book.id, next);
+  };
 
   const getFormatIcon = (format: string) => {
     switch (format) {
@@ -88,27 +96,35 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
 
               {/* Cover Column (Highlighted in foreground) */}
               <div className="md:w-72 bg-stone-950/90 p-6 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-800 shrink-0">
-                <div className="relative group w-56 max-w-full rounded-lg overflow-hidden shadow-2xl border border-stone-700/60 transition-transform duration-300 hover:scale-105">
-                  <CoverImage
-                    src={showingSecond ? book.secondCoverUrl : book.coverUrl}
-                    fallbackSrc={showingSecond ? book.secondCoverFallback : book.coverFallback}
-                    alt={showingSecond ? `${book.title} (segunda capa)` : book.title}
-                    className="block w-full h-auto"
-                    fallback={
-                      <div
-                        className={`w-full h-80 bg-gradient-to-br ${coverBg} p-4 flex flex-col justify-between text-left select-none`}
-                      >
-                        <div className="text-xs font-bold uppercase tracking-wider line-clamp-3 leading-snug">
-                          {book.title}
-                        </div>
-                        <div>
-                          <div className="text-xs opacity-85 line-clamp-1 italic">{book.author}</div>
-                          <div className="text-[10px] font-mono mt-1 opacity-70">{book.year}</div>
-                        </div>
+                <SwipeableCover
+                  coverUrl={book.coverUrl}
+                  coverFallback={book.coverFallback}
+                  secondCoverUrl={book.secondCoverUrl}
+                  secondCoverFallback={book.secondCoverFallback}
+                  activeCover={activeCover}
+                  onSelectCover={handleSelectCover}
+                  title={book.title}
+                  wrapperClassName="w-56 max-w-full"
+                  frameClassName="relative group w-full rounded-lg overflow-hidden shadow-2xl border border-stone-700/60 transition-transform duration-300 hover:scale-105"
+                  showHoverZoom={false}
+                  showDotsBelow={false}
+                  swipeThreshold={36}
+                  maxDragOffset={56}
+                  titleAttr={hasSecondCover ? 'Arraste para o lado para alternar a capa' : undefined}
+                  fallback={
+                    <div
+                      className={`w-full h-80 bg-gradient-to-br ${coverBg} p-4 flex flex-col justify-between text-left select-none`}
+                    >
+                      <div className="text-xs font-bold uppercase tracking-wider line-clamp-3 leading-snug">
+                        {book.title}
                       </div>
-                    }
-                  />
-                </div>
+                      <div>
+                        <div className="text-xs opacity-85 line-clamp-1 italic">{book.author}</div>
+                        <div className="text-[10px] font-mono mt-1 opacity-70">{book.year}</div>
+                      </div>
+                    </div>
+                  }
+                />
 
                 {hasSecondCover && (
                   <div
@@ -119,7 +135,7 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                     <button
                       type="button"
                       aria-pressed={!showingSecond}
-                      onClick={() => setActiveCover(1)}
+                      onClick={() => handleSelectCover(1)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                         !showingSecond
                           ? 'bg-amber-500 text-on-accent shadow-xs'
@@ -131,7 +147,7 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                     <button
                       type="button"
                       aria-pressed={showingSecond}
-                      onClick={() => setActiveCover(2)}
+                      onClick={() => handleSelectCover(2)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                         showingSecond
                           ? 'bg-amber-500 text-on-accent shadow-xs'

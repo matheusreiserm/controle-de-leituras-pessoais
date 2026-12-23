@@ -173,3 +173,14 @@ export function swapCoverSlots(current: CoverSlots): CoverSlots {
     secondCoverFallback: current.coverFallback,
   };
 }
+
+/** Returns which cover slot (1 or 2) should be displayed by default for a book. */
+export function getPreferredCover(book: {
+  coverUrl?: string;
+  secondCoverUrl?: string;
+  activeCover?: 1 | 2;
+}): 1 | 2 {
+  if (!book.secondCoverUrl?.trim()) return 1;
+  if (!book.coverUrl?.trim()) return 2;
+  return book.activeCover === 2 ? 2 : 1;
+}
