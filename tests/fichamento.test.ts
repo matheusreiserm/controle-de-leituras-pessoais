@@ -404,3 +404,113 @@ test('groupFichamentosByAuthor groups integrated and standalone fichamentos, sup
   );
 });
 
+test('per-quote translation is tracked in content, status, publish, load, merge, search and all exports', async () => {
+  const {
+    hasContent,
+    formatFichamentoClipboardHtml,
+    formatFichamentoHtml,
+    formatFichamentoMarkdown,
+    mergeFichamento,
+  } = await import('../src/utils/fichamento');
+
+  assert.equal(hasContent({ page: '', text: '', translation: 'Tradução isolada.' }), true);
+  assert.equal(hasContent({ page: '', text: '', translation: '   ' }), false);
+
+  const baseItem = { id: 'q1', page: '13-14', text: 'car\n\\___\nil cherche.' };
+  const pubMap = new Map([[baseItem.id, baseItem]]);
+  assert.equal(itemStatus({ ...baseItem, translation: '' }, pubMap, new Set()), 'published');
+  assert.equal(itemStatus({ ...baseItem, translation: 'pois ele procura.' }, pubMap, new Set()), 'edited');
+  assert.equal(summarize([{ ...baseItem, translation: 'pois ele procura.' }], pubMap, new Set()).pending, 1);
+
+  assert.deepEqual(
+    itemsToPublish(
+      [
+        { ...baseItem, translation: '  pois ele procura.  ' },
+        { id: 'q2', page: '15', text: 'Sem tradução.', translation: '   ' },
+      ],
+      new Set(),
+    ),
+    [
+      { ...baseItem, translation: 'pois ele procura.' },
+      { id: 'q2', page: '15', text: 'Sem tradução.' },
+    ],
+  );
+
+  const loaded = loadPublishedItems([
+    { id: 't1', page: '7', text: 'Original.', translation: 'Tradução.' },
+    { id: 't2', page: '8', text: 'Sem tradução.', translation: '   ' },
+  ]);
+  assert.equal(loaded[0].translation, 'Tradução.');
+  assert.equal('translation' in loaded[1], false);
+
+  // Merge: remote translation-only edit survives local deletion; local translation edit wins over remote.
+  const baseDoc = { reference: 'REF', items: [baseItem, { id: 'q2', page: '15', text: 'Deux.' }] };
+  const remoteDoc = {
+    reference: 'REF',
+    items: [
+      { ...baseItem, translation: 'Tradução remota.' },
+      { id: 'q2', page: '15', text: 'Deux.', translation: 'Dois remoto.' },
+    ],
+  };
+  const localDoc = {
+    reference: 'REF',
+    items: [{ id: 'q2', page: '15', text: 'Deux.', translation: 'Dois local.' }],
+  };
+  const merged = mergeFichamento(baseDoc, localDoc, remoteDoc);
+  assert.equal(merged.merged, true);
+  assert.deepEqual(merged.fichamento.items, [
+    { id: 'q2', page: '15', text: 'Deux.', translation: 'Dois local.' },
+    { ...baseItem, translation: 'Tradução remota.' },
+  ]);
+
+  // Search matches formatted text inside item.translation accent-insensitively.
+  const bookForSearch: Book = {
+    id: 50,
+    title: 'Les Nuits de Paris',
+    author: 'Rétif de La Bretonne',
+    year: 1788,
+    pages: 416,
+    nationality: 'França',
+    continent: 'Europa',
+    format: 'Físico',
+    language: 'Francês',
+    rating: 0,
+    month: 'Janeiro',
+    monthId: 1,
+    readingYear: 2026,
+    status: 'reading',
+    fichamento: {
+      items: [{ id: 'n1', page: '13-14', text: 'le *spectateur* nocturne', translation: 'o *espectador*\n\\___\nnoturno às avessas' }],
+    },
+  };
+  assert.deepEqual(
+    groupFichamentosByAuthor([bookForSearch], { search: 'noturno as avessas' }).map((g) => g.books.map((b) => b.title)),
+    [['Les Nuits de Paris']],
+  );
+
+  // All 4 exports include translation under the same quote and keep non-translated quotes clean.
+  const exportItems = [
+    { id: 'e1', page: '13-14', text: '*le* spectateur\n\\___\nnocturne', translation: '*o* espectador\n\\___\nnoturno' },
+    { id: 'e2', page: '20', text: 'Sem tradução.' },
+  ];
+  const bookMeta = { title: 'Les Nuits de Paris', author: 'Rétif de La Bretonne' };
+
+  const txt = formatFichamentoText(bookMeta, '', exportItems);
+  assert.match(txt, /\[13-14\]\nle spectateur\nnocturne\n\nTradução:\no espectador\nnoturno\n\n\[20\]\nSem tradução\.\n\n$/);
+
+  const clip = formatFichamentoClipboardHtml(bookMeta, '', exportItems);
+  assert.match(clip, /\[13-14\]<br><em>le<\/em> spectateur<br>nocturne<br><br><strong>Tradução:<\/strong><br><em>o<\/em> espectador<br>noturno<br><br>\[20\]<br>Sem tradução\.<br>$/);
+
+  const md = formatFichamentoMarkdown(bookMeta, '', exportItems);
+  assert.match(md, /## p\. 13-14\n\n> \*le\* spectateur\n> nocturne\n\n\*\*Tradução:\*\*\n\n> \*o\* espectador\n> noturno\n\n## p\. 20\n\n> Sem tradução\.\n\n$/);
+
+  const html = formatFichamentoHtml(bookMeta, '', exportItems);
+  assert.match(
+    html,
+    /<section><h3>p\. 13-14<\/h3><blockquote><em>le<\/em> spectateur<br>nocturne<\/blockquote><div class="translation"><p class="translation-label">Tradução<\/p><blockquote><em>o<\/em> espectador<br>noturno<\/blockquote><\/div><\/section>/,
+  );
+  assert.match(html, /<section><h3>p\. 20<\/h3><blockquote>Sem tradução\.<\/blockquote><\/section>/);
+  assert.doesNotMatch(html, /\\?___/);
+});
+
+

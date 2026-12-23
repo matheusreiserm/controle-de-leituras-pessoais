@@ -81,7 +81,9 @@ export const OptionalBookDetails: React.FC<OptionalBookDetailsProps> = ({
     <div className="space-y-3">
       {hasCollapsedChips && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-medium text-stone-400">Campos opcionais:</span>
+          {canShowTranslator && (
+            <span className="text-[11px] font-medium text-stone-400">Campos opcionais:</span>
+          )}
           {canShowTranslator && !isTranslatorVisible && (
             <button
               type="button"

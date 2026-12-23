@@ -63,8 +63,44 @@ test('in the middle of a line the mark leaves one space, at its edges nothing', 
   assert.equal(quoteToPlainText('a frase vira ___ a página'), 'a frase vira a página');
   assert.equal(quoteToPlainText('vira a página ___\ne continua'), 'vira a página\ne continua');
   assert.equal(quoteToPlainText('a ___ ___ b'), 'a b');
-  // Not a page turn: inside a word, escaped, or only two underscores.
-  assert.equal(quoteToPlainText('nome_de_arquivo, a___b, \\___ e __'), 'nome_de_arquivo, a___b, ___ e __');
+  // Not a page turn: inside a word, individually escaped underscores, or only two underscores.
+  assert.equal(quoteToPlainText('nome_de_arquivo, a___b, a\\___b, \\_\\_\\_ e __'), 'nome_de_arquivo, a___b, a___b, ___ e __');
+});
+
+test('backslash-escaped page-turn markers (\\___) behave identically to ___', () => {
+  assert.equal(quoteToPlainText('fim da página 13\n\\___\ncomeço da 14'), 'fim da página 13\ncomeço da 14');
+  assert.equal(quoteToPlainText('\\___\ncomeça na página nova'), 'começa na página nova');
+  assert.equal(quoteToPlainText('termina na página\n\\___'), 'termina na página');
+  assert.equal(quoteToPlainText('a\n\\___\n\\_____\nb'), 'a\nb');
+  assert.equal(quoteToPlainText('a frase vira \\___ a página'), 'a frase vira a página');
+  assert.equal(quoteToPlainText('vira a página \\___\ne continua'), 'vira a página\ne continua');
+  assert.equal(quoteToPlainText('a \\___ \\___ b'), 'a b');
+
+  const nodes = parseQuote('a *b*\n\\___\nc \\___ d');
+  assert.deepEqual(
+    nodes.map((node) => (node.kind === 'break' ? `[${node.type}:${JSON.stringify(node.join)}]` : node.text)),
+    ['a ', 'b', '[linha:"\\n"]', 'c', '[inline:" "]', 'd'],
+  );
+
+  assert.doesNotMatch(formatFichamentoText({ title: 'L', author: 'A' }, '', [{ id: 'x', page: '3', text: '\\___' }]), /\[3\]/);
+
+  const book = { title: 'Les Nuits de Paris', author: 'Rétif de La Bretonne' };
+  const items = [{ id: 'a', page: '13-14', text: 'o *mar* era\n\\___\n**escuro**' }];
+  assert.match(formatFichamentoText(book, '', items), /\[13-14\]\no mar era\nescuro\n\n$/);
+  assert.match(formatFichamentoMarkdown(book, '', items), /## p\. 13-14\n\n> o \*mar\* era\n> \*\*escuro\*\*\n\n$/);
+  const html = formatFichamentoHtml(book, '', items);
+  assert.match(html, /<blockquote>o <em>mar<\/em> era<br><strong>escuro<\/strong><\/blockquote>/);
+  assert.doesNotMatch(html, /\\?___/);
+  const clip = formatFichamentoClipboardHtml(book, '', items);
+  assert.match(clip, /\[13-14\]<br>o <em>mar<\/em> era<br><strong>escuro<\/strong><br>$/);
+
+  const { html: copiedHtml } = nodesToClipboard(parseQuote('o *mar* era\n\\___\n**escuro**'));
+  assert.equal(nodesToSource(readNodes(htmlToNodes(copiedHtml), 'paste')), 'o *mar* era\n___\n**escuro**');
+
+  const multiline = 'primeira linha\n\\___\n\nsegunda linha';
+  const edit = markerEdit(multiline, 0, multiline.length, 'italic');
+  const wrapped = multiline.slice(0, edit.from) + edit.insert + multiline.slice(edit.to);
+  assert.equal(wrapped, '*primeira linha*\n\\___\n\n*segunda linha*');
 });
 
 test('the page turn is drawn where it was written and carries what it becomes when copied', () => {
@@ -119,10 +155,10 @@ test('pasting from Word or a web page: tags, inline styles, hidden text and line
   );
 });
 
-test('a plain-text paste keeps the text as typed, with literal stars and underscores', () => {
+test('a plain-text paste keeps literal stars escaped and preserves ___ as a page turn', () => {
   const source = plainToSource('nota *1* e linha\r\n___\r\nfim');
-  assert.equal(source, 'nota \\*1\\* e linha\n\\___\nfim');
-  assert.equal(quoteToPlainText(source), 'nota *1* e linha\n___\nfim');
+  assert.equal(source, 'nota \\*1\\* e linha\n___\nfim');
+  assert.equal(quoteToPlainText(source), 'nota *1* e linha\nfim');
 });
 
 test('copying from the screen leaves out the page-turn line and keeps only italic and bold', () => {

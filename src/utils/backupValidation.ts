@@ -171,6 +171,7 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
               id: typeof fi.id === 'string' && fi.id.trim() ? fi.id : crypto.randomUUID(),
               page: typeof fi.page === 'string' ? fi.page : '',
               text: typeof fi.text === 'string' ? fi.text : '',
+              ...(typeof fi.translation === 'string' && fi.translation.trim() ? { translation: fi.translation.trim() } : {}),
               ...(typeof fi.sectionId === 'string' && fi.sectionId ? { sectionId: fi.sectionId } : {}),
             }))
         : [];
