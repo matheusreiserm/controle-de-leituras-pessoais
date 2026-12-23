@@ -276,22 +276,8 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                 )}
 
                 {/* Footer Buttons */}
-                <div className="pt-2 border-t border-stone-800 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenFichamento(book);
-                    }}
-                    className="text-xs text-amber-400 hover:text-amber-300 font-medium flex items-center gap-1 cursor-pointer"
-                  >
-                    <FileText size={13} />
-                    <span>
-                      {fichamentoCount > 0 ? `Ver Fichamento (${fichamentoCount})` : 'Criar Fichamento'}
-                    </span>
-                  </button>
-
-                  {onEditBook && (
+                {onEditBook && (
+                  <div className="pt-2 border-t border-stone-800 flex items-center justify-end">
                     <button
                       type="button"
                       onClick={() => {
@@ -303,8 +289,8 @@ export const CoverHighlightModal: React.FC<CoverHighlightModalProps> = ({
                       <Edit3 size={13} />
                       <span>Editar Detalhes</span>
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </>
           );

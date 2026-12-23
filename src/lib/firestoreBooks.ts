@@ -269,16 +269,28 @@ export async function deleteReading(userId: string, bookId: number, shifted: Shi
   }
 }
 
+export interface FichamentoMetaPatch {
+  translator?: string;
+  notes?: string;
+}
+
 /**
- * Publishes a fichamento. `base` is the version the editor started from: if the cloud changed since
- * (another device), both sides are merged quote by quote instead of one overwriting the other.
+ * Publishes a fichamento (and/or optional translator/notes metadata). `base` is the version the
+ * editor started from: if the cloud changed since (another device), both sides are merged quote by
+ * quote instead of one overwriting the other.
  */
 export async function saveFichamento(
   userId: string,
   bookId: number,
   base: FichamentoData | undefined,
-  next: FichamentoData
-): Promise<{ fichamento: FichamentoData; merged: boolean }> {
+  next: FichamentoData | undefined,
+  meta?: FichamentoMetaPatch
+): Promise<{
+  fichamento?: FichamentoData;
+  merged: boolean;
+  translator?: string;
+  notes?: string;
+}> {
   const path = `${getUserBooksPath(userId)}/${bookId}`;
   try {
     const ref = bookRef(userId, bookId);
@@ -286,12 +298,39 @@ export async function saveFichamento(
       const current = await transaction.get(ref);
       if (!current.exists()) throw new Error('O livro não foi encontrado na nuvem. Nada foi salvo.');
       const book = current.data() as Book;
-      const result = mergeFichamento(base, next, book.fichamento);
-      // Validates the size of the whole document before writing the single field.
-      const prepared = prepareBookForWrite({ ...book, fichamento: result.fichamento });
-      const updates: Record<string, any> = {
-        fichamento: withoutUndefined(result.fichamento),
-      };
+      const hasTranslatorPatch = Boolean(meta && 'translator' in meta);
+      const hasNotesPatch = Boolean(meta && 'notes' in meta);
+      const nextTranslator = hasTranslatorPatch ? (meta?.translator?.trim() || undefined) : book.translator;
+      const nextNotes = hasNotesPatch ? (meta?.notes?.trim() || undefined) : book.notes;
+
+      const updates: Record<string, any> = {};
+      let resultFichamento = book.fichamento;
+      let merged = false;
+
+      if (next !== undefined) {
+        const result = mergeFichamento(base, next, book.fichamento);
+        resultFichamento = result.fichamento;
+        merged = result.merged;
+        updates.fichamento = withoutUndefined(result.fichamento);
+      }
+      if (hasTranslatorPatch) {
+        updates.translator = nextTranslator ?? deleteField();
+      }
+      if (hasNotesPatch) {
+        updates.notes = nextNotes ?? deleteField();
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return { fichamento: resultFichamento, merged: false, translator: nextTranslator, notes: nextNotes };
+      }
+
+      // Validates the size of the whole document before writing the updated fields.
+      const prepared = prepareBookForWrite({
+        ...book,
+        ...(resultFichamento !== undefined ? { fichamento: resultFichamento } : {}),
+        translator: nextTranslator,
+        notes: nextNotes,
+      });
       if (book.coverFallback && !prepared.coverFallback) {
         updates.coverFallback = deleteField();
       }
@@ -299,7 +338,7 @@ export async function saveFichamento(
         updates.secondCoverFallback = deleteField();
       }
       transaction.update(ref, updates);
-      return result;
+      return { fichamento: resultFichamento, merged, translator: nextTranslator, notes: nextNotes };
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

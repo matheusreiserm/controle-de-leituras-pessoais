@@ -128,7 +128,6 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
   const [coverPending, setCoverPending] = useState(false);
   const [secondCoverUrl, setSecondCoverUrl] = useState('');
   const [secondCoverFallback, setSecondCoverFallback] = useState<string | undefined>(undefined);
-  const [secondCoverPending, setSecondCoverPending] = useState(false);
   const [flippedCovers, setFlippedCovers] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -248,7 +247,6 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setCoverPending(false);
     setSecondCoverUrl('');
     setSecondCoverFallback(undefined);
-    setSecondCoverPending(false);
     setFormError('');
     setIsFormOpen(true);
   };
@@ -269,7 +267,6 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
     setCoverPending(false);
     setSecondCoverUrl(book.secondCoverUrl || '');
     setSecondCoverFallback(book.secondCoverFallback);
-    setSecondCoverPending(false);
     setFormError('');
     setIsFormOpen(true);
   };
@@ -292,7 +289,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
 
   const handleFormSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!title.trim() || !author.trim() || saving || coverPending || secondCoverPending) return;
+    if (!title.trim() || !author.trim() || saving || coverPending) return;
 
     const finalNationality = canonicalCountry(nationality) || 'Brasil';
     const continent = getCountryContinent(finalNationality);
@@ -1056,10 +1053,6 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
             onTranslatorChange={setTranslator}
             notes={notes}
             onNotesChange={setNotes}
-            secondCoverUrl={secondCoverUrl}
-            onSecondCoverUrlChange={setSecondCoverUrl}
-            onSecondCoverFallbackChange={setSecondCoverFallback}
-            onSecondCoverPendingChange={setSecondCoverPending}
             books={books}
             resetKey={`${isFormOpen}-${editingBook?.id ?? 'new'}`}
           />
@@ -1123,8 +1116,13 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
 
           <CoverInput
             value={coverUrl}
+            fallbackValue={coverFallback}
             onChange={setCoverUrl}
             onFallbackChange={setCoverFallback}
+            secondValue={secondCoverUrl}
+            secondFallbackValue={secondCoverFallback}
+            onSecondChange={setSecondCoverUrl}
+            onSecondFallbackChange={setSecondCoverFallback}
             onPendingChange={setCoverPending}
           />
 
@@ -1139,7 +1137,7 @@ export const FichamentosView: React.FC<FichamentosViewProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || coverPending || secondCoverPending}
+              disabled={saving || coverPending}
               className="flex items-center gap-2 px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold shadow transition-all cursor-pointer disabled:opacity-50"
             >
               <Save size={15} />

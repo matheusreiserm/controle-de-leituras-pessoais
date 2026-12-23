@@ -27,6 +27,7 @@ import {
   createUserBook,
   deleteReading,
   fetchUserBooks,
+  FichamentoMetaPatch,
   formatFirestoreErrorMessage,
   replaceUserBooks,
   saveFichamento,
@@ -419,35 +420,54 @@ export default function App() {
     setSelectedFichamentoBook(book);
   }, [syncPhase]);
 
-  /** Saves a fichamento edited from `base`; a retry keeps the same base, whatever is open by then. */
+  /** Saves a fichamento (and/or optional translator/notes) edited from `base`; a retry keeps the same base, whatever is open by then. */
   const publishFichamento = (
     bookId: number,
-    fichamento: FichamentoData,
+    fichamento: FichamentoData | undefined,
     base: FichamentoData | undefined,
-    onSaved?: (saved: FichamentoData) => void
+    meta?: FichamentoMetaPatch,
+    onSaved?: (saved: FichamentoData | undefined, savedMeta: FichamentoMetaPatch) => void
   ): Promise<string | null> =>
     runWrite(
       'Fichamento',
-      () => saveFichamento(currentUser!.uid, bookId, base, fichamento),
+      () => saveFichamento(currentUser!.uid, bookId, base, fichamento, meta),
       (result) => {
-        if (fichamentoBase.current?.bookId === bookId) fichamentoBase.current = { bookId, fichamento: result.fichamento };
-        setBooks((prev) => prev.map((item) => (item.id === bookId ? { ...item, fichamento: result.fichamento } : item)));
+        if (result.fichamento !== undefined && fichamentoBase.current?.bookId === bookId) {
+          fichamentoBase.current = { bookId, fichamento: result.fichamento };
+        }
+        setBooks((prev) =>
+          prev.map((item) =>
+            item.id === bookId
+              ? {
+                  ...item,
+                  ...(result.fichamento !== undefined ? { fichamento: result.fichamento } : {}),
+                  translator: result.translator,
+                  notes: result.notes,
+                }
+              : item
+          )
+        );
         if (result.merged) setFichamentoNotice('Este fichamento também foi alterado em outro aparelho; as duas versões foram reunidas.');
-        onSaved?.(result.fichamento);
+        onSaved?.(result.fichamento, { translator: result.translator, notes: result.notes });
       },
-      () => publishFichamento(bookId, fichamento, base)
+      () => publishFichamento(bookId, fichamento, base, meta)
     );
 
   const handleSaveFichamento = async (
     bookId: number,
-    fichamento: FichamentoData
-  ): Promise<{ error?: string; saved?: FichamentoData }> => {
+    fichamento: FichamentoData | undefined,
+    meta?: FichamentoMetaPatch
+  ): Promise<{ error?: string; saved?: FichamentoData; savedMeta?: FichamentoMetaPatch }> => {
     if (!books.some((item) => item.id === bookId)) return { error: 'O livro não foi encontrado no acervo atual.' };
     const base = fichamentoBase.current?.bookId === bookId ? fichamentoBase.current.fichamento : undefined;
     let saved: FichamentoData | undefined;
-    const error = await publishFichamento(bookId, fichamento, base, (value) => { saved = value; });
+    let savedMeta: FichamentoMetaPatch | undefined;
+    const error = await publishFichamento(bookId, fichamento, base, meta, (value, nextMeta) => {
+      saved = value;
+      savedMeta = nextMeta;
+    });
     // The editor shows what was stored, which includes quotes kept from another device.
-    return error ? { error } : { saved };
+    return error ? { error } : { saved, savedMeta };
   };
 
   // Standalone Fichamentos Handlers
@@ -492,8 +512,7 @@ export default function App() {
     bookId: number,
     rating: number,
     month: MonthName,
-    readingYear: number,
-    notes?: string
+    readingYear: number
   ) => {
     const target = books.find((book) => book.id === bookId);
     if (!target) return;
@@ -506,7 +525,6 @@ export default function App() {
       month,
       readingYear,
       monthId: nextMonthPosition(books, readingYear, month, target.id),
-      notes: notes !== undefined ? (notes.trim() || undefined) : target.notes,
     };
 
     void persistReading(completedBook, 'Conclusão da leitura', [readingYear]);
@@ -777,6 +795,7 @@ export default function App() {
       {/* Fichamento Modal */}
       <FichamentoModal
         book={selectedFichamentoBook}
+        books={books}
         isOpen={!!selectedFichamentoBook}
         onClose={() => setSelectedFichamentoBook(null)}
         onSave={handleSaveFichamento}

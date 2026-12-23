@@ -3,7 +3,6 @@ import { CoverInput } from './CoverInput';
 import { CoverImage } from './CoverImage';
 import { Modal } from './Modal';
 import { AutocompleteInput, AutocompleteOption } from './AutocompleteInput';
-import { OptionalBookDetails } from './OptionalBookDetails';
 import { Book, FormatType, LanguageType, MonthName } from '../types';
 import {
   MONTHS_LIST,
@@ -45,7 +44,7 @@ interface ReadingViewProps {
   onAddReading: (bookData: Omit<Book, 'id' | 'monthId'>) => Promise<string | null>;
   onEditReading: (book: Book) => void;
   onDeleteReading: (id: number) => void;
-  onCompleteReading: (bookId: number, rating: number, month: MonthName, year: number, notes?: string) => void;
+  onCompleteReading: (bookId: number, rating: number, month: MonthName, year: number) => void;
   onOpenCover: (book: Book) => void;
   onOpenFichamento: (book: Book) => void;
 }
@@ -76,7 +75,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const [completionRating, setCompletionRating] = useState<number>(5);
   const [completionMonth, setCompletionMonth] = useState<MonthName>(getCurrentMonthName());
   const [completionYear, setCompletionYear] = useState<number>(currentYear);
-  const [completionNotes, setCompletionNotes] = useState('');
   const [flippedCovers, setFlippedCovers] = useState<Set<number>>(() => new Set());
 
   const toggleFlippedCover = (bookId: number) => {
@@ -91,8 +89,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   // Add Reading Form state
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
-  const [translator, setTranslator] = useState('');
-  const [notes, setNotes] = useState('');
   const [pubYear, setPubYear] = useState<number>(0);
   const [pages, setPages] = useState<number>(0);
   const [nationality, setNationality] = useState('Brasil');
@@ -104,7 +100,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const [coverPending, setCoverPending] = useState(false);
   const [secondCoverUrl, setSecondCoverUrl] = useState('');
   const [secondCoverFallback, setSecondCoverFallback] = useState<string | undefined>(undefined);
-  const [secondCoverPending, setSecondCoverPending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -154,8 +149,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const handleOpenAdd = () => {
     setTitle('');
     setAuthor('');
-    setTranslator('');
-    setNotes('');
     setPubYear(0);
     setPages(0);
     setNationality('Brasil');
@@ -167,7 +160,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     setCoverPending(false);
     setSecondCoverUrl('');
     setSecondCoverFallback(undefined);
-    setSecondCoverPending(false);
     setSaveError('');
     setIsAddModalOpen(true);
   };
@@ -188,7 +180,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !author.trim() || saving || coverPending || secondCoverPending) return;
+    if (!title.trim() || !author.trim() || saving || coverPending) return;
 
     const canonical = canonicalCountry(nationality);
     const continent = getCountryContinent(canonical);
@@ -198,8 +190,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
       const error = await onAddReading({
         title: title.trim(),
         author: author.trim(),
-        translator: translator.trim() || undefined,
-        notes: notes.trim() || undefined,
         year: Number(pubYear) || 0,
         pages: Number(pages) || 0,
         nationality: canonical,
@@ -233,12 +223,11 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     setCompletionRating(5);
     setCompletionMonth(getCurrentMonthName());
     setCompletionYear(getCurrentYear());
-    setCompletionNotes(book.notes || '');
   };
 
   const handleConfirmComplete = () => {
     if (!completingBook) return;
-    onCompleteReading(completingBook.id, completionRating, completionMonth, completionYear, completionNotes);
+    onCompleteReading(completingBook.id, completionRating, completionMonth, completionYear);
     setCompletingBook(null);
   };
 
@@ -619,22 +608,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             </div>
           </div>
 
-          <OptionalBookDetails
-            baseId={`${baseId}-optional`}
-            translator={translator}
-            onTranslatorChange={setTranslator}
-            notes={notes}
-            onNotesChange={setNotes}
-            secondCoverUrl={secondCoverUrl}
-            onSecondCoverUrlChange={setSecondCoverUrl}
-            onSecondCoverFallbackChange={setSecondCoverFallback}
-            onSecondCoverPendingChange={setSecondCoverPending}
-            books={books}
-            resetKey={isAddModalOpen}
-            inputClassName="!bg-stone-950 !border-stone-800 !text-xs !text-stone-100 !placeholder-stone-600"
-            labelClassName="text-stone-300"
-          />
-
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="space-y-1">
               <label htmlFor={`${baseId}-pub-year`} className="block text-xs font-semibold text-stone-300">
@@ -707,8 +680,13 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
           <CoverInput
             value={coverUrl}
+            fallbackValue={coverFallback}
             onChange={setCoverUrl}
             onFallbackChange={setCoverFallback}
+            secondValue={secondCoverUrl}
+            secondFallbackValue={secondCoverFallback}
+            onSecondChange={setSecondCoverUrl}
+            onSecondFallbackChange={setSecondCoverFallback}
             onPendingChange={setCoverPending}
           />
           {saveError && (
@@ -727,7 +705,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || coverPending || secondCoverPending}
+              disabled={saving || coverPending}
               className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-on-accent text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50"
             >
               Iniciar Leitura
@@ -847,17 +825,6 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                   />
                 </div>
               </div>
-
-              <OptionalBookDetails
-                baseId={`${baseId}-complete-optional`}
-                notes={completionNotes}
-                onNotesChange={setCompletionNotes}
-                showTranslator={false}
-                showSecondCover={false}
-                resetKey={completingBook.id}
-                inputClassName="!bg-stone-950 !border-stone-800 !text-xs !text-stone-100 !placeholder-stone-600"
-                labelClassName="text-stone-300"
-              />
 
               <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-200/90 leading-relaxed flex items-start gap-2">
                 <Sparkles size={16} className="text-amber-400 shrink-0 mt-0.5" />
