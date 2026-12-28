@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useState } from 'react';
 import { Book, MonthName } from '../types';
-import { groupFichamentosByAuthor, hasContent, pageLabel } from '../utils/fichamento';
+import { groupBySection, groupFichamentosByAuthor, hasContent, pageLabel } from '../utils/fichamento';
 import {
   collectKnownAuthors,
   filterAuthorSuggestions,
@@ -92,7 +92,8 @@ function getOriginBadge(book: Book): { label: string; className: string } {
 
 function getFirstQuoteWithText(book: Book) {
   const items = book.fichamento?.items ?? [];
-  return items.find((item) => Boolean(quoteToPlainText(item.text || '').trim()));
+  const ordered = groupBySection(items, book.fichamento?.sections).flatMap((group) => group.items);
+  return ordered.find((item) => Boolean(quoteToPlainText(item.text || '').trim()));
 }
 
 export const FichamentosView: React.FC<FichamentosViewProps> = ({
