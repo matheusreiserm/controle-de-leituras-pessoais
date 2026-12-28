@@ -166,6 +166,11 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const [published, setPublished] = useState<Map<string, FichamentoItem>>(() => new Map());
   const [editing, setEditing] = useState<Set<string>>(() => new Set());
   const [translationOpen, setTranslationOpen] = useState<Set<string>>(() => new Set());
+  const [pinnedLayout, setPinnedLayout] = useState<{
+    id: string;
+    page: string;
+    sectionId?: string;
+  } | null>(null);
   // Saved quotes deleted in this session: hidden right away, dropped for good on publish.
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
   const focusSeqRef = useRef(0);
@@ -203,6 +208,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     setItems(first ? [first] : saved);
     setEditing(new Set());
     setTranslationOpen(new Set());
+    setPinnedLayout(null);
     setRemoved(new Set());
     if (first) {
       focusSeqRef.current += 1;
@@ -251,7 +257,10 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const visibleItems = items.filter((item) => !removed.has(item.id));
   const visibleCount = visibleItems.filter(hasContent).length;
   const sortedSections = sortSections(sections);
-  const groups = groupBySection(visibleItems, sortedSections);
+  const layoutOverrides = pinnedLayout
+    ? new Map([[pinnedLayout.id, { page: pinnedLayout.page, sectionId: pinnedLayout.sectionId }]])
+    : undefined;
+  const groups = groupBySection(visibleItems, sortedSections, layoutOverrides);
   // Numbers follow the order on screen, group after group.
   const numbers = new Map(groups.flatMap((group) => group.items).map((item, index) => [item.id, index] as const));
   const autoSectionLabel = (page: string) => {
@@ -294,10 +303,17 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const addItem = () => {
     const item = createEmptyItem();
     setItems((prev) => [...prev, item]);
+    setPinnedLayout({ id: item.id, page: '', sectionId: undefined });
     requestFocus(item.id, 'page');
   };
 
+  const pinItem = (id: string) => {
+    const found = items.find((item) => item.id === id);
+    if (found) setPinnedLayout({ id, page: found.page, sectionId: found.sectionId });
+  };
+
   const startEditing = (id: string) => {
+    pinItem(id);
     setEditing((prev) => new Set(prev).add(id));
     requestFocus(id, 'text');
   };
@@ -312,6 +328,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   };
 
   const openTranslation = (id: string) => {
+    pinItem(id);
     setEditing((prev) => new Set(prev).add(id));
     setTranslationOpen((prev) => new Set(prev).add(id));
     requestFocus(id, 'translation');
@@ -334,6 +351,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
   const clearTranslation = (id: string) => {
     updateItem(id, 'translation', '');
     closeTranslationPanel(id);
+    requestFocus(id, 'text');
   };
 
   const finishEditing = (id: string) => {
@@ -343,6 +361,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
       return next;
     });
     closeTranslationPanel(id);
+    setPinnedLayout((current) => (current?.id === id ? null : current));
   };
 
   const revertItem = (id: string) => {
@@ -358,15 +377,16 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
       finishEditing(id);
     } else {
       closeTranslationPanel(id);
+      setPinnedLayout((current) => (current?.id === id ? null : current));
       setItems((prev) => prev.filter((item) => item.id !== id));
     }
   };
 
   const handlePublish = async () => {
     if (isSaving || !pending) return;
-    const finalItems = itemsToPublish(items, removed);
-    const finalReference = reference.trim();
     const finalSections = cleanSections(sections);
+    const finalItems = itemsToPublish(items, removed, finalSections);
+    const finalReference = reference.trim();
     const metaPatch: FichamentoMetaPatch = {};
     if (translatorChanged) metaPatch.translator = translator.trim() || undefined;
     if (notesChanged) metaPatch.notes = notes.trim() || undefined;
@@ -408,6 +428,7 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
         setItems(storedItems.length ? storedItems : [createEmptyItem()]);
         setEditing(new Set());
         setTranslationOpen(new Set());
+        setPinnedLayout(null);
         setRemoved(new Set());
         setFocusRequest(null);
       }
@@ -571,6 +592,18 @@ export const FichamentoModal: React.FC<FichamentoModalProps> = ({
     return (
       <li
         key={item.id}
+        onFocus={() => {
+          setPinnedLayout((current) =>
+            current?.id === item.id
+              ? current
+              : { id: item.id, page: item.page, sectionId: item.sectionId },
+          );
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setPinnedLayout((current) => (current?.id === item.id ? null : current));
+          }
+        }}
         className={`rounded-xl border p-3 ${
           status === 'new'
             ? 'border-dashed border-amber-500/50 light:border-amber-400/60 bg-amber-500/[0.04]'

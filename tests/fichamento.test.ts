@@ -670,5 +670,130 @@ test('Roman numerals sort strictly before Arabic pages in Sumário, Citações, 
   );
 });
 
+test('quotes sort numerically by page (Roman before Arabic, ranges, stability, overrides)', async () => {
+  const {
+    compareQuotePages,
+    formatFichamentoClipboardHtml,
+    formatFichamentoHtml,
+    formatFichamentoMarkdown,
+    groupBySection,
+    parsePageRange,
+    sortItemsByPage,
+  } = await import('../src/utils/fichamento');
+
+  assert.deepEqual(parsePageRange('IX-X'), {
+    start: { kind: 'roman', value: 9 },
+    end: { kind: 'roman', value: 10 },
+  });
+  assert.deepEqual(parsePageRange('p. XII-XIV'), {
+    start: { kind: 'roman', value: 12 },
+    end: { kind: 'roman', value: 14 },
+  });
+  assert.deepEqual(parsePageRange('12-13'), {
+    start: { kind: 'arabic', value: 12 },
+    end: { kind: 'arabic', value: 13 },
+  });
+  assert.equal(parsePageRange('Sem página'), undefined);
+
+  assert.ok(compareQuotePages('p. IX', 'p. IX-X') < 0);
+  assert.ok(compareQuotePages('p. 13', 'p. 13-14') < 0);
+  assert.equal(compareQuotePages('p. IX', 'p. IX'), 0);
+  assert.ok(compareQuotePages('p. IV', 'p. 1') < 0);
+  assert.ok(compareQuotePages('', 'p. IV') > 0);
+  assert.ok(compareQuotePages('p. IV', '') < 0);
+
+  // Full Rousseau sequence inserted out of order
+  const rousseauOutOfOrder = [
+    'XXXIII',
+    'IV',
+    'IX-X',
+    'XV',
+    'VII',
+    'XXVIII',
+    'XI',
+    'IX',
+    'X-XI',
+    'XII-XIV',
+    'XXV',
+    'XVI-XVII',
+    'VIII',
+  ].map((page, index) => ({ id: `r-${index}`, page, text: `Citação ${page}` }));
+
+  assert.deepEqual(
+    sortItemsByPage(rousseauOutOfOrder).map((item) => item.page),
+    ['IV', 'VII', 'VIII', 'IX', 'IX-X', 'X-XI', 'XI', 'XII-XIV', 'XV', 'XVI-XVII', 'XXV', 'XXVIII', 'XXXIII'],
+  );
+
+  // Mixed Roman + Arabic + unnumbered quotes without a Sumário, preserving insertion order on ties
+  const mixed = [
+    { id: 'u1', page: '', text: 'Sem página 1' },
+    { id: 'a100', page: '100', text: '100' },
+    { id: 'a12r', page: '12-13', text: '12-13' },
+    { id: 'r14', page: 'XIV', text: 'XIV' },
+    { id: 'a10', page: '10', text: '10' },
+    { id: 'r9a', page: 'IX', text: 'IX primeiro' },
+    { id: 'a2', page: '2', text: '2' },
+    { id: 'r62', page: 'LXII', text: 'LXII' },
+    { id: 'r9r', page: 'IX-X', text: 'IX-X' },
+    { id: 'r9b', page: 'IX', text: 'IX segundo' },
+    { id: 'a12', page: '12', text: '12' },
+    { id: 'a1', page: '1', text: '1' },
+    { id: 'r4', page: 'IV', text: 'IV' },
+    { id: 'r1', page: 'I', text: 'I' },
+  ];
+  assert.deepEqual(
+    groupBySection(mixed, undefined)[0].items.map((item) => item.id),
+    ['r1', 'r4', 'r9a', 'r9b', 'r9r', 'r14', 'r62', 'a1', 'a2', 'a10', 'a12', 'a12r', 'a100', 'u1'],
+  );
+
+  // Quotes inside a Sumário section sort strictly in Roman numerical order across groupBySection, itemsToPublish, and all 4 exports
+  const introSections = [{ id: 'intro', title: 'Introduction', startPage: 'VII' }];
+  const introItems = [
+    { id: 'q33', page: 'XXXIII', text: 'Fim' },
+    { id: 'q7', page: 'VII', text: 'Início' },
+    { id: 'q20', page: 'XX', text: 'Meio' },
+    { id: 'q9r', page: 'IX-X', text: 'Intervalo' },
+    { id: 'q9', page: 'IX', text: 'Nove' },
+    { id: 'q8', page: 'VIII', text: 'Oito' },
+  ];
+  assert.deepEqual(
+    groupBySection(introItems, introSections).map((g) => [g.section?.id, g.items.map((i) => i.page)]),
+    [['intro', ['VII', 'VIII', 'IX', 'IX-X', 'XX', 'XXXIII']]],
+  );
+  assert.deepEqual(
+    itemsToPublish(introItems, new Set(), introSections).map((i) => i.page),
+    ['VII', 'VIII', 'IX', 'IX-X', 'XX', 'XXXIII'],
+  );
+
+  const bookMeta = { title: 'Les Rêveries', author: 'Rousseau' };
+  const txt = formatFichamentoText(bookMeta, '', introItems, introSections);
+  assert.ok(
+    txt.indexOf('[VII]') < txt.indexOf('[VIII]') &&
+      txt.indexOf('[VIII]') < txt.indexOf('[IX]') &&
+      txt.indexOf('[IX]') < txt.indexOf('[IX-X]') &&
+      txt.indexOf('[IX-X]') < txt.indexOf('[XX]') &&
+      txt.indexOf('[XX]') < txt.indexOf('[XXXIII]'),
+  );
+  const clip = formatFichamentoClipboardHtml(bookMeta, '', introItems, introSections);
+  assert.ok(clip.indexOf('[VII]') < clip.indexOf('[VIII]') && clip.indexOf('[IX]') < clip.indexOf('[IX-X]') && clip.indexOf('[XX]') < clip.indexOf('[XXXIII]'));
+  const md = formatFichamentoMarkdown(bookMeta, '', introItems, introSections);
+  assert.ok(md.indexOf('### p. VII') < md.indexOf('### p. VIII') && md.indexOf('### p. IX\n') < md.indexOf('### p. IX-X') && md.indexOf('### p. XX') < md.indexOf('### p. XXXIII'));
+  const html = formatFichamentoHtml(bookMeta, '', introItems, introSections);
+  assert.ok(html.indexOf('<h3>p. VII</h3>') < html.indexOf('<h3>p. VIII</h3>') && html.indexOf('<h3>p. IX</h3>') < html.indexOf('<h3>p. IX-X</h3>') && html.indexOf('<h3>p. XX</h3>') < html.indexOf('<h3>p. XXXIII</h3>'));
+
+  // Pinned layout override keeps the actively edited quote at its pre-edit slot while others remain sorted
+  const editedItems = [
+    { id: 'p1', page: 'IV', text: 'Quatro' },
+    { id: 'p2', page: 'I', text: 'Editado agora para I' },
+    { id: 'p3', page: 'XX', text: 'Vinte' },
+  ];
+  const overrides = new Map([['p2', { page: 'XXXIII' }]]);
+  assert.deepEqual(
+    groupBySection(editedItems, undefined, overrides)[0].items.map((item) => item.id),
+    ['p1', 'p3', 'p2'],
+  );
+});
+
+
 
 

@@ -257,9 +257,13 @@ export function summarize(
   return summary;
 }
 
-/** What the next publication saves: the current order, without removed or empty items. */
-export function itemsToPublish(items: FichamentoItem[], removed: ReadonlySet<string>): FichamentoItem[] {
-  return items
+/** What the next publication saves: quotes ordered by section and page, without removed or empty items. */
+export function itemsToPublish(
+  items: FichamentoItem[],
+  removed: ReadonlySet<string>,
+  sections?: FichamentoSection[],
+): FichamentoItem[] {
+  const cleaned = items
     .filter((item) => !removed.has(item.id) && hasContent(item))
     .map((item) => {
       const { translation: rawTranslation, ...rest } = item;
@@ -271,6 +275,7 @@ export function itemsToPublish(items: FichamentoItem[], removed: ReadonlySet<str
         ...(trimmedTranslation ? { translation: trimmedTranslation } : {}),
       };
     });
+  return groupBySection(cleaned, sections).flatMap((group) => group.items);
 }
 
 /** "11" → "p. 11", "vii-ix" → "p. vii-ix"; values that already say where they are ("p. 45", "p. xiv", "Kindle 120") stay as typed. */
@@ -496,35 +501,88 @@ export function comparePagePosition(left: PagePosition, right: PagePosition): nu
   return rankDiff !== 0 ? rankDiff : left.value - right.value;
 }
 
+export interface PageRange {
+  start: PagePosition;
+  end: PagePosition;
+}
+
+function parseSingleToken(token: string): PagePosition | undefined {
+  if (/^\d+$/.test(token)) return { kind: 'arabic', value: Number(token) };
+  const roman = parseRoman(token);
+  return roman !== undefined ? { kind: 'roman', value: roman } : undefined;
+}
+
+function makeRange(start: PagePosition, endToken?: string): PageRange {
+  const parsedEnd = endToken ? parseSingleToken(endToken) : undefined;
+  const end = parsedEnd && comparePagePosition(start, parsedEnd) <= 0 ? parsedEnd : start;
+  return { start, end };
+}
+
+/**
+ * Page range in what was typed:
+ * "p. 45" → [arabic 45, arabic 45], "IX-X" → [roman 9, roman 10],
+ * "vol. II, p. 45" → [arabic 45, arabic 45], "cap. III" → [roman 3, roman 3].
+ */
+export function parsePageRange(page: string): PageRange | undefined {
+  const explicit = page.match(
+    /\bp(?:p\.?|[áa]g\.?|\.)?\s*(\d+|[ivxlcdm]+)(?:\s*[-–—]\s*(\d+|[ivxlcdm]+))?(?![\p{L}\d])/iu,
+  );
+  if (explicit) {
+    const start = parseSingleToken(explicit[1]);
+    if (start) return makeRange(start, explicit[2]);
+  }
+
+  const bareRoman = page.match(
+    /^\s*([ivxlcdm]+)(?:\s*[-–—]\s*([ivxlcdm]+|\d+))?(?:\s*[-–—,]\s*(?:[ivxlcdm]+|\d+))*(?:\s*\([^)]*\))?\s*$/i,
+  );
+  if (bareRoman) {
+    const start = parseRoman(bareRoman[1]);
+    if (start !== undefined) return makeRange({ kind: 'roman', value: start }, bareRoman[2]);
+  }
+
+  const digits = page.match(/(\d+)(?:\s*[-–—]\s*(\d+))?/);
+  if (digits) {
+    return makeRange({ kind: 'arabic', value: Number(digits[1]) }, digits[2]);
+  }
+
+  const romanTokens = page.matchAll(
+    /(?<![\p{L}\d'’])([ivxlcdm]+)(?:\s*[-–—]\s*([ivxlcdm]+|\d+))?(?![\p{L}\d'’\.])/giu,
+  );
+  for (const match of romanTokens) {
+    const start = parseRoman(match[1]);
+    if (start !== undefined) return makeRange({ kind: 'roman', value: start }, match[2]);
+  }
+  return undefined;
+}
+
 /**
  * First page position in what was typed:
  * "p. 45" → arabic 45, "p. xiv" → roman 14, "vol. II, p. 45" → arabic 45,
  * "vii-ix" → roman 7, "12-13" → arabic 12, "cap. III" → roman 3.
  */
 export function parsePagePosition(page: string): PagePosition | undefined {
-  const explicit = page.match(/\bp(?:p\.?|[áa]g\.?|\.)?\s*(\d+|[ivxlcdm]+)(?![\p{L}\d])/iu);
-  if (explicit) {
-    const token = explicit[1];
-    if (/^\d+$/.test(token)) return { kind: 'arabic', value: Number(token) };
-    const roman = parseRoman(token);
-    if (roman !== undefined) return { kind: 'roman', value: roman };
-  }
+  return parsePageRange(page)?.start;
+}
 
-  const bareRoman = page.match(/^\s*([ivxlcdm]+)(?:\s*[-–—,]\s*(?:[ivxlcdm]+|\d+))*(?:\s*\([^)]*\))?\s*$/i);
-  if (bareRoman) {
-    const roman = parseRoman(bareRoman[1]);
-    if (roman !== undefined) return { kind: 'roman', value: roman };
-  }
+/** Compares two quote page strings: Roman before Arabic, ranges tie-break by end, unnumbered last. */
+export function compareQuotePages(leftPage: string, rightPage: string): number {
+  const left = parsePageRange(leftPage);
+  const right = parsePageRange(rightPage);
+  if (!left && !right) return 0;
+  if (!left) return 1;
+  if (!right) return -1;
+  const startDiff = comparePagePosition(left.start, right.start);
+  return startDiff !== 0 ? startDiff : comparePagePosition(left.end, right.end);
+}
 
-  const digits = page.match(/\d+/);
-  if (digits) return { kind: 'arabic', value: Number(digits[0]) };
-
-  const romanTokens = page.matchAll(/(?<![\p{L}\d'’])([ivxlcdm]+)(?![\p{L}\d'’\.])/giu);
-  for (const match of romanTokens) {
-    const roman = parseRoman(match[1]);
-    if (roman !== undefined) return { kind: 'roman', value: roman };
-  }
-  return undefined;
+/** Sorts quotes stably by numerical page order (Roman before Arabic, unnumbered last). */
+export function sortItemsByPage(
+  items: FichamentoItem[],
+  overrides?: ReadonlyMap<string, Pick<FichamentoItem, 'page' | 'sectionId'>>,
+): FichamentoItem[] {
+  return [...items].sort((a, b) =>
+    compareQuotePages(overrides?.get(a.id)?.page ?? a.page, overrides?.get(b.id)?.page ?? b.page),
+  );
 }
 
 /** First page number in what was typed: "p. 45" → 45, "2024, p. 15" → 15, "12-13" → 12, "p. xiv" → 14. */
@@ -631,23 +689,27 @@ export interface FichamentoGroup {
 }
 
 /**
- * Quotes grouped by text, in table-of-contents order; quotes before the first text (or without a page)
- * come first, ungrouped. Without a table of contents there is a single group.
+ * Quotes grouped by text, in table-of-contents order, sorted by page inside each group (Roman before
+ * Arabic, unnumbered last); quotes before the first text (or without a page) come first, ungrouped.
  */
-export function groupBySection(items: FichamentoItem[], sections: FichamentoSection[] | undefined): FichamentoGroup[] {
+export function groupBySection(
+  items: FichamentoItem[],
+  sections: FichamentoSection[] | undefined,
+  overrides?: ReadonlyMap<string, Pick<FichamentoItem, 'page' | 'sectionId'>>,
+): FichamentoGroup[] {
   const sorted = sortSections(sections);
-  if (!sorted.length) return [{ items }];
+  if (!sorted.length) return [{ items: sortItemsByPage(items, overrides) }];
   const loose: FichamentoItem[] = [];
   const bySection = new Map<string, FichamentoItem[]>();
   for (const item of items) {
-    const section = sectionOf(item, sorted);
+    const section = sectionOf(overrides?.get(item.id) ?? item, sorted);
     if (!section) loose.push(item);
     else bySection.set(section.id, [...(bySection.get(section.id) || []), item]);
   }
-  const groups: FichamentoGroup[] = loose.length ? [{ items: loose }] : [];
+  const groups: FichamentoGroup[] = loose.length ? [{ items: sortItemsByPage(loose, overrides) }] : [];
   for (const section of sorted) {
     const list = bySection.get(section.id);
-    if (list?.length) groups.push({ section, items: list });
+    if (list?.length) groups.push({ section, items: sortItemsByPage(list, overrides) });
   }
   return groups;
 }
